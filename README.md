@@ -53,18 +53,49 @@ CHANGELOG.md                  public release history
 
 ## Modules
 
+Latency is the number of rising clock edges from the edge that accepts the
+input to the edge that produces the result, inclusive. For a fixed valid
+pipeline, this equals the register depth.
+
+For `lm_math_fpu_sqrt`, the acceptance edge samples `enable_i = '1'` while
+idle and the completion edge asserts `done_o`. `lm_math_fpu_rounding` has
+no handshake and samples its inputs on each rising edge.
+
 | Module | Operation | Latency | Notes |
 |---|---|---:|---|
 | `lm_math_fpu_sum` | `a + b` or `a - b` | 10 clocks | Select operation with `g_operation`. |
-| `lm_math_fpu_prod` | `a * b` | `g_pipe_stages + 8` | Uses the embedded-multiplier path. |
-| `lm_math_fpu_div` | `a / b` | about `g_data_mant/g_chunk_size + 8` | Has `rst_n_i`. |
-| `lm_math_fpu_div2` | `a / 2` | 3 clocks | Truncating divide-by-two helper. |
-| `lm_math_fpu_sqrt` | `sqrt(a)` | `g_data_mant + 2` | FSM-driven, one active input at a time. |
-| `lm_math_fpu_mult_cmplx` | complex product | depends on architecture | Supports 3- and 4-multiplier structures. |
+| `lm_math_fpu_prod` | `a * b` | `g_pipe_stages + 6` | Uses the embedded-multiplier path. |
+| `lm_math_fpu_div` | `a / b` | `ceil((g_data_mant + 2) / g_chunk_size) + 7` | Has `rst_n_i`. 14 clocks with the default generics. |
+| `lm_math_fpu_div2` | `a / 2` | 2 clocks | Truncating divide-by-two helper. |
+| `lm_math_fpu_sqrt` | `sqrt(a)` | `g_data_mant + 2` (normal input), 1 clock (special input) | FSM-driven, one active input at a time. Special inputs: zero, infinity, NaN, negative, subnormal. |
+| `lm_math_fpu_mult_cmplx` | complex product | `g_pipe_stages + 16` (`g_architecture = '1'`), `g_pipe_stages + 26` (`g_architecture = '0'`) | Supports 3- and 4-multiplier structures. |
 | `lm_math_fpu_rounding` | post-normalization rounding | 2 clocks | Four rounding modes. |
 | `lm_math_fix_to_fpu` | fixed to float | 4 clocks | Signed or unsigned fixed input. |
 | `lm_math_fpu_to_fix` | float to fixed | 4 or 5 clocks | Signed or unsigned fixed output. |
 | `lm_math_fpu_to_fpu` | float resize | 2 or 3 clocks | Supports grow/grow or shrink/shrink only. |
+
+### Reset
+
+The only reset ports are the synchronous, active-low `rst_n_i` inputs on
+`lm_math_fpu_div` and `lm_math_fpu_sqrt`. Start-up behavior for resetless modules
+varies by module, as shown below. Where a module relies on register initial
+values, the target flow must preserve them. See
+[`docs/VERIFICATION.md`](docs/VERIFICATION.md) for flow requirements.
+
+| Module | Reset port | Strategy |
+|---|---|---|
+| `lm_math_fpu_sum` | none | Valid, error, and alignment delay lines initialized to `'0'`. |
+| `lm_math_fpu_prod` | none | Valid, error, sign, and exponent delay lines initialized to `'0'`. |
+| `lm_math_fpu_div` | `rst_n_i`, synchronous, active-low | Clears the error pipelines and the exponent and mantissa registers feeding the rounder. The valid pipeline has no initial value and continues shifting during reset. Hold `dv_i = '0'` and disregard `dv_o` for at least the module latency after start-up and after reset is released. See "lm_math_fpu_div: valid pipeline has no initial value and is not cleared by rst_n_i". |
+| `lm_math_fpu_div2` | none | Valid delay line initialized to `'0'`. |
+| `lm_math_fpu_sqrt` | `rst_n_i`, synchronous, active-low | Returns the FSM to idle and clears the iteration counter, radicand, partial root, remainder, result register, and error flag. The FSM state is also initialized, so `done_o` starts at `'0'` without a reset. |
+| `lm_math_fpu_mult_cmplx` | none | Inherits the strategy of its internal `lm_math_fpu_prod` and `lm_math_fpu_sum` instances; operand-alignment delay lines initialized to `'0'`. |
+| `lm_math_fpu_rounding` | none | No handshake or register initial values. The enclosing core masks the rounder's start-up state when callers honor the core's handshake. For `lm_math_fpu_div`, callers must also follow the flush procedure in the divider row because its valid pipeline starts undefined. See "lm_math_fpu_div: valid pipeline has no initial value and is not cleared by rst_n_i". |
+| `lm_math_fix_to_fpu` | none | Valid and sign delay lines initialized to `'0'`. |
+| `lm_math_fpu_to_fix` | none | Valid and sign delay lines initialized to `'0'` in every generate branch. |
+| `lm_math_fpu_to_fpu` | none | Valid registers initialized to `'0'` in every generate branch. |
+| `lm_math_fi_mult` | none | No handshake; product pipeline initialized to zero. |
+| `lm_math_int_div` | none | Data and valid pipelines initialized to zero. |
 
 ## Rounding Modes
 

@@ -8,6 +8,28 @@ All notable changes to `lm_math_float` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- README: per-module reset contract (reset port, polarity, and strategy for
+  every module in `src/`), including the start-up and reset caveat for the
+  `lm_math_fpu_div` valid pipeline.
+
+### Fixed
+
+- README: the `lm_math_fpu_prod` latency is `g_pipe_stages + 6` (as defined
+  by `C_PIPE_LATENCY` in the RTL), not `g_pipe_stages + 8`.
+- Clarify the README latency convention. Latency is the number of rising
+  clock edges from the edge that accepts the input to the edge that produces
+  the result, inclusive. For a fixed valid pipeline, this equals the register
+  depth.
+- Correct the README module table to match the RTL. `lm_math_fpu_div` is
+  exactly `ceil((g_data_mant + 2) / g_chunk_size) + 7`, `lm_math_fpu_div2` is
+  2 clocks, `lm_math_fpu_sqrt` completes special inputs in 1 clock, and
+  `lm_math_fpu_mult_cmplx` is `g_pipe_stages + 16` or `g_pipe_stages + 26`
+  depending on `g_architecture`.
+
 ## [1.0.0] - 2026
 
 Initial public release of the self-contained VHDL-2008 floating-point

@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- README: per-module reset contract (reset port, polarity, and strategy for
+  every module in `src/`), including the start-up and reset caveat for the
+  `lm_math_fpu_div` valid pipeline.
+
 ### Fixed
 
 - README: the `lm_math_fpu_prod` latency is `g_pipe_stages + 6` (as defined

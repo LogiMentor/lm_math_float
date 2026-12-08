@@ -53,11 +53,13 @@ CHANGELOG.md                  public release history
 
 ## Modules
 
-Latency is the number of valid-path registers, counting the edge that samples
-`dv_i = '1'` as edge 1: a latency of N means `dv_o = '1'` is driven by edge N.
-For `lm_math_fpu_sqrt` the handshake is `enable_i` / `done_o`.
-`lm_math_fpu_rounding` has no handshake; its figure is the register count from
-the inputs to `dout_o`.
+Latency is the number of rising clock edges from the edge that accepts the
+input to the edge that produces the result, inclusive. For a fixed valid
+pipeline, this equals the register depth.
+
+For `lm_math_fpu_sqrt`, the acceptance edge samples `enable_i = '1'` while
+idle and the completion edge asserts `done_o`. `lm_math_fpu_rounding` has
+no handshake and samples its inputs on each rising edge.
 
 | Module | Operation | Latency | Notes |
 |---|---|---:|---|

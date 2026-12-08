@@ -20,11 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - README: the `lm_math_fpu_prod` latency is `g_pipe_stages + 6` (as defined
   by `C_PIPE_LATENCY` in the RTL), not `g_pipe_stages + 8`.
-- README: define latency as the number of valid-path registers, counting the
-  edge that samples `dv_i` as edge 1, and correct the module table to match
-  the RTL: `lm_math_fpu_div` is exactly
-  `ceil((g_data_mant + 2) / g_chunk_size) + 7`, `lm_math_fpu_div2` is 2
-  clocks (not 3), `lm_math_fpu_sqrt` completes special inputs in 1 clock, and
+- Clarify the README latency convention. Latency is the number of rising
+  clock edges from the edge that accepts the input to the edge that produces
+  the result, inclusive. For a fixed valid pipeline, this equals the register
+  depth.
+- Correct the README module table to match the RTL. `lm_math_fpu_div` is
+  exactly `ceil((g_data_mant + 2) / g_chunk_size) + 7`, `lm_math_fpu_div2` is
+  2 clocks, `lm_math_fpu_sqrt` completes special inputs in 1 clock, and
   `lm_math_fpu_mult_cmplx` is `g_pipe_stages + 16` or `g_pipe_stages + 26`
   depending on `g_architecture`.
 

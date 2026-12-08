@@ -378,8 +378,11 @@ package body lm_math_float_pkg is
 
   -----------------------------------------------------------------------------
   -- Core latencies
-  --   Each value mirrors the register depth of the named core's valid
-  --   pipeline, which equals its latency under the README convention.
+  --   Each value is the named core's latency under the README convention.
+  --   For a core with a fixed valid pipeline this equals the register
+  --   depth of that pipeline. lm_math_fpu_rounding has no valid pipeline:
+  --   its value counts the register stages from the inputs to dout_o.
+  --   lm_math_fpu_sqrt has no function (see the declarations above).
   --   Changing a core's pipeline requires updating its function here;
   --   tb_lm_math_latency fails otherwise.
   -----------------------------------------------------------------------------

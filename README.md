@@ -56,7 +56,7 @@ CHANGELOG.md                  public release history
 | Module | Operation | Latency | Notes |
 |---|---|---:|---|
 | `lm_math_fpu_sum` | `a + b` or `a - b` | 10 clocks | Select operation with `g_operation`. |
-| `lm_math_fpu_prod` | `a * b` | `g_pipe_stages + 8` | Uses the embedded-multiplier path. |
+| `lm_math_fpu_prod` | `a * b` | `g_pipe_stages + 6` | Uses the embedded-multiplier path. |
 | `lm_math_fpu_div` | `a / b` | about `g_data_mant/g_chunk_size + 8` | Has `rst_n_i`. |
 | `lm_math_fpu_div2` | `a / 2` | 3 clocks | Truncating divide-by-two helper. |
 | `lm_math_fpu_sqrt` | `sqrt(a)` | `g_data_mant + 2` | FSM-driven, one active input at a time. |

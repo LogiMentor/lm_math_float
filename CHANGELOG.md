@@ -8,6 +8,13 @@ All notable changes to `lm_math_float` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- README: the `lm_math_fpu_prod` latency is `g_pipe_stages + 6` (as defined
+  by `C_PIPE_LATENCY` in the RTL), not `g_pipe_stages + 8`.
+
 ## [1.0.0] - 2026
 
 Initial public release of the self-contained VHDL-2008 floating-point

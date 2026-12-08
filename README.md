@@ -178,11 +178,12 @@ repository root or under source/script/documentation directories.
 
 ## Verification Status
 
-The suite contains 15 self-checking testbenches with 693 documented checks.
+The suite contains 16 self-checking testbenches with 719 documented checks.
 Coverage includes direct helper regressions, normal arithmetic, selected IEEE
 special encodings, subnormal and flush-to-zero behavior, conversion
-boundaries, complex-product architectures, and mid-stream reset tests for the
-modules that expose `rst_n_i`.
+boundaries, complex-product architectures, mid-stream reset tests for the
+modules that expose `rst_n_i`, and a latency regression that checks the
+package latency functions against the measured latency of every core.
 
 Detailed per-test coverage, tolerances, and known gaps are in
 [`TESTPLAN.md`](TESTPLAN.md). The module-to-test matrix is in

@@ -9,7 +9,7 @@ class, not every possible input bit pattern.
 
 | Source module | Direct regression | Additional exercised through | Covered classes |
 |---|---|---|---|
-| `lm_math_float_pkg` | `tb_lm_math_float_pkg` | all RTL modules | Rounding constants, sizing helpers, bit helpers, count/shift helpers, resize-right behavior on explicit `downto` vectors. |
+| `lm_math_float_pkg` | `tb_lm_math_float_pkg`, `tb_lm_math_latency` | all RTL modules | Rounding constants, sizing helpers, bit helpers, count/shift helpers, resize-right behavior on explicit `downto` vectors, per-core latency functions checked against the measured RTL latency. |
 | `lm_math_fi_mult` | `tb_lm_math_fi_mult` | `lm_math_fpu_prod`, `lm_math_fpu_mult_cmplx` | Zero/one/max/asymmetric operands, full product, right-aligned truncation, `g_pipe_stages=0` and `g_pipe_stages=2`. |
 | `lm_math_int_div` | `tb_lm_math_int_div` | `lm_math_fpu_div` | Zero dividend, dividend less/equal/greater than divisor, non-power-of-two divisors, non-even chunking, chunk sizes 1 and 4. |
 | `lm_math_fpu_rounding` | `tb_lm_math_fpu_rounding` | sum/product/division paths | Four rounding modes, sign x guard matrix, mantissa overflow exponent bump, denormal becoming normal. |

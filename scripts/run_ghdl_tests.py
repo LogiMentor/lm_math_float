@@ -48,6 +48,7 @@ TB_LIST = [
     "tb_lm_math_fix_to_fpu",
     "tb_lm_math_fpu_to_fix",
     "tb_lm_math_fpu_to_fpu",
+    "tb_lm_math_latency",
 ]
 
 

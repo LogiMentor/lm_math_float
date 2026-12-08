@@ -8,7 +8,7 @@ integration limits for `lm_math_float`.
 
 ## Regression Suite
 
-The repository includes 15 self-checking VHDL testbenches with 693 documented
+The repository includes 16 self-checking VHDL testbenches with 719 documented
 checks. The testbenches are expected to print `TEST PASSED` and to stop with
 `severity failure` on mismatches.
 
@@ -20,7 +20,9 @@ The regression covers:
 - selected NaN, infinity, zero, and raw `-0.0` encodings;
 - subnormal and flush-to-zero behavior where documented by each module;
 - complex-product architectures;
-- mid-stream reset behavior for modules that expose `rst_n_i`.
+- mid-stream reset behavior for modules that expose `rst_n_i`;
+- the latency of every core, measured from the RTL and compared with the
+  `lm_math_float_pkg` latency functions.
 
 Detailed per-test coverage and tolerances are in `TESTPLAN.md`. The
 module-to-test matrix is in `docs/REGRESSION_COVERAGE.md`.

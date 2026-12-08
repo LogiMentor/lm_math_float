@@ -10,6 +10,9 @@
 -- Description : Multiplication (product) of two floating point numbers.
 --               Uses lm_math_fi_mult for the mantissa product and
 --               lm_math_fpu_rounding for the output rounding.
+--               Latency: f_lm_fpu_prod_latency(g_pipe_stages) in
+--               lm_math_float_pkg, rounding included; see the latency
+--               convention in README.md ("Modules").
 --
 --   IEEE special inputs:
 --     * If either operand is NaN or +-inf the corresponding bit of

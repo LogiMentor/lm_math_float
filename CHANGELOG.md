@@ -40,9 +40,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   2 clocks, `lm_math_fpu_sqrt` completes special inputs in 1 clock, and
   `lm_math_fpu_mult_cmplx` is `g_pipe_stages + 16` or `g_pipe_stages + 26`
   depending on `g_architecture`.
-- Source header comments: the latency notes of every core now reference the
-  library convention and the matching `lm_math_float_pkg` latency function.
-  This corrects headers that counted one edge fewer than the convention
+- Source header comments: each core header now references the library
+  latency convention and its `lm_math_float_pkg` latency function;
+  `lm_math_fpu_sqrt` instead documents why it has none (its latency depends
+  on the input). This corrects headers that counted one edge fewer than the convention
   (`lm_math_fix_to_fpu` stated 3 instead of 4; `lm_math_fpu_to_fix` and
   `lm_math_fpu_to_fpu` were also off by one) and the approximate figures in
   `lm_math_fpu_div` and `lm_math_fpu_sqrt`. Comment-only; no RTL change.

@@ -76,21 +76,21 @@ no handshake and samples its inputs on each rising edge.
 
 ### Reset
 
-No module has an asynchronous reset. `lm_math_fpu_div` and `lm_math_fpu_sqrt`
-have a synchronous, active-low `rst_n_i`. All other modules have no reset port
-and rely on register initial values for their valid and flag pipelines, which
-FPGA flows that honour register initialization preserve; see
-[`docs/VERIFICATION.md`](docs/VERIFICATION.md) for flows that do not.
+The only reset ports are the synchronous, active-low `rst_n_i` inputs on
+`lm_math_fpu_div` and `lm_math_fpu_sqrt`. Start-up behavior for resetless modules
+varies by module, as shown below. Where a module relies on register initial
+values, the target flow must preserve them. See
+[`docs/VERIFICATION.md`](docs/VERIFICATION.md) for flow requirements.
 
 | Module | Reset port | Strategy |
 |---|---|---|
 | `lm_math_fpu_sum` | none | Valid, error, and alignment delay lines initialized to `'0'`. |
 | `lm_math_fpu_prod` | none | Valid, error, sign, and exponent delay lines initialized to `'0'`. |
-| `lm_math_fpu_div` | `rst_n_i`, synchronous, active-low | Clears the error pipelines and the final exponent/mantissa stage. The valid pipeline is not cleared and has no initial value: hold `dv_i = '0'` and disregard `dv_o` for at least the module latency after start-up and after reset is released ([#3](https://github.com/LogiMentor/lm_math_float/issues/3)). |
+| `lm_math_fpu_div` | `rst_n_i`, synchronous, active-low | Clears the error pipelines and the exponent and mantissa registers feeding the rounder. The valid pipeline has no initial value and continues shifting during reset. Hold `dv_i = '0'` and disregard `dv_o` for at least the module latency after start-up and after reset is released. See "lm_math_fpu_div: valid pipeline has no initial value and is not cleared by rst_n_i". |
 | `lm_math_fpu_div2` | none | Valid delay line initialized to `'0'`. |
-| `lm_math_fpu_sqrt` | `rst_n_i`, synchronous, active-low | Returns the FSM to idle and clears the result and error registers. The FSM state is also initialized, so `done_o` starts at `'0'` without a reset. |
+| `lm_math_fpu_sqrt` | `rst_n_i`, synchronous, active-low | Returns the FSM to idle and clears the iteration counter, radicand, partial root, remainder, result register, and error flag. The FSM state is also initialized, so `done_o` starts at `'0'` without a reset. |
 | `lm_math_fpu_mult_cmplx` | none | Inherits the strategy of its internal `lm_math_fpu_prod` and `lm_math_fpu_sum` instances; operand-alignment delay lines initialized to `'0'`. |
-| `lm_math_fpu_rounding` | none | No handshake and no initial values; the valid pipeline of the enclosing core masks its start-up state. |
+| `lm_math_fpu_rounding` | none | No handshake or register initial values. The enclosing core masks the rounder's start-up state when callers honor the core's handshake. For `lm_math_fpu_div`, callers must also follow the flush procedure in the divider row because its valid pipeline starts undefined. See "lm_math_fpu_div: valid pipeline has no initial value and is not cleared by rst_n_i". |
 | `lm_math_fix_to_fpu` | none | Valid and sign delay lines initialized to `'0'`. |
 | `lm_math_fpu_to_fix` | none | Valid and sign delay lines initialized to `'0'` in every generate branch. |
 | `lm_math_fpu_to_fpu` | none | Valid registers initialized to `'0'` in every generate branch. |

@@ -18,9 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `f_lm_fpu_mult_cmplx_latency`, `f_lm_fpu_rounding_latency`,
   `f_lm_fix_to_fpu_latency`, `f_lm_fpu_to_fix_latency`,
   `f_lm_fpu_to_fpu_latency`). Additive; no existing declaration changes.
-- `tb_lm_math_latency`: measures the latency of every core in the RTL and
-  checks it against the package latency functions (26 checks). The suite is
-  now 16 testbenches with 719 checks.
+- `tb_lm_math_latency`: measures the latency of every core in the RTL: 23
+  `dv_i`-driven DUTs, 2 `lm_math_fpu_sqrt` DUTs driven by a held
+  `enable_i`, and `lm_math_fpu_rounding`. 26 checks: 24 against the package
+  latency functions and 2 `lm_math_fpu_sqrt` checks against the
+  README-documented values. The suite is now 16 testbenches with 719 checks.
 - README: per-module reset contract (reset port, polarity, and strategy for
   every module in `src/`), including the start-up and reset caveat for the
   `lm_math_fpu_div` valid pipeline.

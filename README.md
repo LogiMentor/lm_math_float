@@ -182,8 +182,11 @@ The suite contains 16 self-checking testbenches with 719 documented checks.
 Coverage includes direct helper regressions, normal arithmetic, selected IEEE
 special encodings, subnormal and flush-to-zero behavior, conversion
 boundaries, complex-product architectures, mid-stream reset tests for the
-modules that expose `rst_n_i`, and a latency regression that checks the
-package latency functions against the measured latency of every core.
+modules that expose `rst_n_i`, and a latency regression that measures the
+latency of every core: 23 `dv_i`-driven DUTs, 2 `lm_math_fpu_sqrt` DUTs
+driven by a held `enable_i`, and `lm_math_fpu_rounding`. 26 checks: 24
+against the package latency functions and 2 `lm_math_fpu_sqrt` checks
+against the README-documented values.
 
 Detailed per-test coverage, tolerances, and known gaps are in
 [`TESTPLAN.md`](TESTPLAN.md). The module-to-test matrix is in

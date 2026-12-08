@@ -4,8 +4,10 @@
 -- Testbench  : tb_lm_math_latency
 -- Description: Self-checking latency regression. Measures the latency of
 --              every core in the RTL and compares it with the matching
---              f_lm_*_latency function of lm_math_float_pkg, so the
---              published latencies cannot drift from the RTL.
+--              f_lm_*_latency function of lm_math_float_pkg, or, for
+--              lm_math_fpu_sqrt (no function), with the values
+--              documented in the README, so the published latencies
+--              cannot drift from the RTL.
 --
 --              Latency convention (README.md, "Modules"): the number of
 --              rising clock edges from the edge that accepts the input
@@ -15,16 +17,20 @@
 --              (done_o for sqrt) is asserted by edge N.
 --
 --              Method:
---                * Handshake cores: after a warm-up with dv_i = '0', a
---                  single one-cycle dv_i pulse is applied to every DUT
---                  at once. For each DUT the latency is the first edge
---                  after which dv_o (done_o for sqrt) reads '1'.
+--                * Handshake cores: after a warm-up with dv_i = '0' and
+--                  enable_i = '0', a single one-cycle dv_i pulse is
+--                  applied to the 23 dv_i-driven DUTs at once; on the
+--                  same edge enable_i rises and is held for the 2
+--                  lm_math_fpu_sqrt DUTs. For each DUT the latency is
+--                  the first edge after which dv_o (done_o for sqrt)
+--                  reads '1'.
 --                * lm_math_fpu_rounding (no handshake): the inputs are
 --                  switched from one settled vector to another; the
 --                  latency is the first edge after which dout_o equals
 --                  the settled output of the new vector.
 --
---              Coverage (26 checks):
+--              Coverage (26 checks: 24 against the package latency
+--              functions, 2 sqrt checks against the README values):
 --                * sum: 2 width sets;
 --                * prod: g_pipe_stages = 2, 3, 5, 8;
 --                * div: 5 width / g_chunk_size combinations, including

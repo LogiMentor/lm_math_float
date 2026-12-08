@@ -556,10 +556,12 @@ produces the result, inclusive.
 * Handshake cores: after a 100-cycle warm-up with `dv_i = '0'` (which also
   flushes the uninitialized `lm_math_fpu_div` valid pipeline; see "lm_math_fpu_div:
   valid pipeline has no initial value and is not cleared by rst_n_i"), one
-  single-cycle `dv_i` pulse is applied to all 25 DUTs at once. Each DUT's
-  latency is the first edge after which `dv_o` (`done_o` for sqrt) reads
-  `'1'`, and must equal its package function evaluated with the DUT's
-  generics. A DUT that never asserts `dv_o` within 120 edges fails.
+  single-cycle `dv_i` pulse is applied to the 23 `dv_i`-driven DUTs at
+  once; on the same edge `enable_i` rises and is held for the 2
+  `lm_math_fpu_sqrt` DUTs. Each DUT's latency is the first edge after which
+  `dv_o` (`done_o` for sqrt) reads `'1'`. For the 23 `dv_i`-driven DUTs it
+  must equal the package function evaluated with the DUT's generics. A DUT
+  that never asserts `dv_o` (`done_o`) within 120 edges fails.
 * `lm_math_fpu_rounding` (no handshake): the inputs switch between two
   settled vectors that differ in sign, exponent and mantissa; the latency is
   the first edge after which `dout_o` equals the settled output of the new
@@ -567,6 +569,9 @@ produces the result, inclusive.
 * `lm_math_fpu_sqrt` has no package function (input-dependent latency); the
   two sqrt checks pin the README values, `g_data_mant + 2` for a normal input
   and 1 for a special input.
+
+26 checks: 24 against the package latency functions and 2
+`lm_math_fpu_sqrt` checks against the README-documented values.
 
 Changing a core's pipeline depth without updating its function in
 `lm_math_float_pkg` makes this bench fail.

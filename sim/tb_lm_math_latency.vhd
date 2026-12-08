@@ -40,7 +40,7 @@
 --                  values documented in the README.
 --
 --              The warm-up also flushes the lm_math_fpu_div valid
---              pipeline, which has no initial value (issue #3).
+--              pipeline, which has no initial value.
 --=============================================================================
 
 library ieee;

@@ -41,7 +41,8 @@ Each TB also has its own `run_tb_<name>.do` for focused debug.
 | `tb_lm_math_fpu_to_fix`     | PASS | 60 | 2 (Q3.13 signed + UQ3.13) | 14 in-range × 2 (±2 LSB, incl. ±2.0, ±3.99), 4 overflow exact match, 7 sub-LSB / denormal exact match (0.4·LSB and 0.6·LSB bracket the RTN decision), 4 overflow-path specials (+inf / -inf / +NaN / -NaN) and 1 sign-zero raw pattern (-0.0 driven as slv since VHDL `real` collapses it to +0.0) |
 | `tb_lm_math_fpu_to_fpu`     | PASS | 38 | 2 (l2s + s2l) | 10 l2s normals + 3 boundary + 6 s2l-denormal × 2 + 3 special, 10 s2l normals + 6 s2l-denormal (single denormal → double normal, exercises gen_small_to_large's shift-and-rebias + ±0 zero-detect leg) |
 | `tb_lm_math_fpu_rounding`   | PASS | 56 | 4 (one per mode) | 14 vectors × 4 modes (ZERO / NEAREST / INF / NEGINF). Full (sign × guard) matrix on the normal path, mantissa-overflow exponent bump on both signs, denormal-becoming-normal on guard=11 and guard=10 for both signs |
-| **Total**                   | **PASS** | **693** | — | — |
+| `tb_lm_math_latency`        | PASS | 26 | 26 | Latency of every core measured from the RTL and compared with the `lm_math_float_pkg` latency functions: sum ×2, prod ×4 (`g_pipe_stages` 2/3/5/8), div ×5 (incl. `g_chunk_size` 1 and > `g_data_mant`), div2, mult_cmplx ×4 (both architectures), fix_to_fpu ×2, to_fix ×3 (every branch), to_fpu ×2 (both branches), rounding, plus sqrt normal/special against the README values |
+| **Total**                   | **PASS** | **719** | — | — |
 
 ## How to read the table
 
@@ -545,6 +546,35 @@ Mid-stream `rst_n_i` pulse on `lm_math_fpu_sqrt`. Two phases:
   `dout_o ≈ 3.0` within 1 ULP with `error_o = '0'`. Without the
   rst handling, the FSM would resume from a stale `s_busy` and
   either hang or produce a corrupted dout.
+
+### `tb_lm_math_latency`
+Latency regression for the `f_lm_*_latency` functions of
+`lm_math_float_pkg`. Latency follows the README convention: the number of
+rising clock edges from the edge that accepts the input to the edge that
+produces the result, inclusive.
+
+* Handshake cores: after a 100-cycle warm-up with `dv_i = '0'` (which also
+  flushes the uninitialized `lm_math_fpu_div` valid pipeline; see "lm_math_fpu_div:
+  valid pipeline has no initial value and is not cleared by rst_n_i"), one
+  single-cycle `dv_i` pulse is applied to the 23 `dv_i`-driven DUTs at
+  once; on the same edge `enable_i` rises and is held for the 2
+  `lm_math_fpu_sqrt` DUTs. Each DUT's latency is the first edge after which
+  `dv_o` (`done_o` for sqrt) reads `'1'`. For the 23 `dv_i`-driven DUTs it
+  must equal the package function evaluated with the DUT's generics. A DUT
+  that never asserts `dv_o` (`done_o`) within 120 edges fails.
+* `lm_math_fpu_rounding` (no handshake): the inputs switch between two
+  settled vectors that differ in sign, exponent and mantissa; the latency is
+  the first edge after which `dout_o` equals the settled output of the new
+  vector.
+* `lm_math_fpu_sqrt` has no package function (input-dependent latency); the
+  two sqrt checks pin the README values, `g_data_mant + 2` for a normal input
+  and 1 for a special input.
+
+26 checks: 24 against the package latency functions and 2
+`lm_math_fpu_sqrt` checks against the README-documented values.
+
+Changing a core's pipeline depth without updating its function in
+`lm_math_float_pkg` makes this bench fail.
 
 ## Modules without `rst_n_i`
 

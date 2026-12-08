@@ -27,14 +27,11 @@
 --   an elaboration assertion failure via C_SHAPE_OK.
 --
 --   Latency:
---     The sign pipeline is 3 cycles in every branch. For dv_o,
---     the table below distinguishes the shift-register stage count
---     from the rising_edge-to-rising_edge dv_i -> dv_o delay (the
---     repo convention, see lm_math_fpu_sum):
---                                          stages   dv_i -> dv_o
---       gen_large_mantissa           :       5         4 clocks
---       gen_fixbpoint_equal_mantissa :       4         3 clocks
---       gen_large_fixbpoint          :       5         4 clocks
+--     f_lm_fpu_to_fix_latency(g_din_mant, g_fix_bpoint) in
+--     lm_math_float_pkg; see the latency convention in README.md
+--     ("Modules"). It equals the s_dv_sr depth of the selected
+--     generate branch; gen_fixbpoint_equal_mantissa is one register
+--     shorter than the other two branches.
 --
 --   IEEE special inputs:
 --     The data path treats NaN and +-inf as raw mantissa + exponent

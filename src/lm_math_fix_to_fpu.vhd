@@ -25,13 +25,11 @@
 --              the MSB).
 --
 --   Latency:
---     * Data-path pipeline stages: 4 (proc_sign_processing +
---       proc_count_delta + proc_test_car + proc_convert).
---     * Interface valid timing: 3 rising clock edges between the
---       edge that samples dv_i = '1' and the edge that asserts
---       dv_o = '1'. The repo convention (see lm_math_fpu_sum) uses
---       the edge count for "Latency", so dv_i -> dv_o = 3 cycles
---       is the figure to use for downstream integration.
+--     f_lm_fix_to_fpu_latency in lm_math_float_pkg; see the latency
+--     convention in README.md ("Modules"). The valid pipeline
+--     (s_dv_d) has one register per data-path stage
+--     (proc_sign_processing, proc_count_delta, proc_test_car,
+--     proc_convert), and its depth equals the latency.
 --
 --   Exponent over-range branch:
 --     proc_convert handles s_test_car > C_MAX_CAR by emitting +-inf.

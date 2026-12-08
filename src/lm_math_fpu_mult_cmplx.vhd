@@ -14,14 +14,13 @@
 --                 g_architecture = '0' : 3 multipliers, 5 adders
 --                                        (Gauss / Karatsuba)
 --
---   Latency (dv_i sample -> dv_o assert, edge count):
---     gen_4_mult_struct : lm_math_fpu_prod (g_pipe_stages + 6) +
---                         lm_math_fpu_sum  (10)
---                         = g_pipe_stages + 16 cycles
---     gen_3_mult_struct : lm_math_fpu_sum  (10) +
---                         lm_math_fpu_prod (g_pipe_stages + 6) +
---                         lm_math_fpu_sum  (10)
---                         = g_pipe_stages + 26 cycles
+--   Latency:
+--     f_lm_fpu_mult_cmplx_latency(g_architecture, g_pipe_stages) in
+--     lm_math_float_pkg; see the latency convention in README.md
+--     ("Modules"). It is the sum of the internal stages:
+--     gen_4_mult_struct : lm_math_fpu_prod + lm_math_fpu_sum
+--     gen_3_mult_struct : lm_math_fpu_sum + lm_math_fpu_prod +
+--                         lm_math_fpu_sum
 --     The two architectures have DIFFERENT latencies, so a caller
 --     that switches g_architecture must re-synchronize against dv_o
 --     and not assume a fixed offset from dv_i.

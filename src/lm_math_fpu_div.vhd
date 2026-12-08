@@ -9,9 +9,11 @@
 -------------------------------------------------------------------------------
 -- Description : Division of two floating point numbers. The mantissa
 --               long-division is delegated to lm_math_int_div; the rounder
---               is lm_math_fpu_rounding. Latency is approximately
---               g_data_mant + a few extra cycles for exponent / sign
---               handling.
+--               is lm_math_fpu_rounding. Latency:
+--               f_lm_fpu_div_latency(g_data_mant, g_chunk_size) in
+--               lm_math_float_pkg; see the latency convention in
+--               README.md ("Modules"). It depends on the generics
+--               only, not on the operands.
 --
 --   error_o layout (7 bits):
 --     Bits 0..5 classify the input operands (driven by proc_errors,

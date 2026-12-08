@@ -10,7 +10,9 @@
 -- Description : Sum (or subtraction) of two floating point numbers.
 --               The inputs are treated as signed; depending on g_operation
 --               the module computes A+B (g_operation=1) or A-B (g_operation=0).
---               Latency: 10 clock cycles (rounding included).
+--               Latency: f_lm_fpu_sum_latency in lm_math_float_pkg,
+--               rounding included; see the latency convention in
+--               README.md ("Modules").
 --
 --   IEEE special inputs:
 --     * If either operand is NaN, +-inf, or sets any bit of error_o, the

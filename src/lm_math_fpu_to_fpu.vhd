@@ -52,15 +52,11 @@
 --     feeding the value to this module.
 --
 --   Latency:
---     The table below lists both the data-path pipeline stage count
---     and the rising_edge-to-rising_edge dv_i -> dv_o delay (the
---     repo convention used by lm_math_fpu_sum's "Latency: 10
---     clocks"):
---                          stages   dv_i -> dv_o
---       gen_small_to_large :   2         1 clock
---       gen_large_to_small :   3         2 clocks
---                              (includes the mantissa-rounding
---                               stage)
+--     f_lm_fpu_to_fpu_latency(g_din_exp, g_din_mant, g_dout_exp,
+--     g_dout_mant) in lm_math_float_pkg; see the latency convention
+--     in README.md ("Modules"). gen_large_to_small is one register
+--     longer than gen_small_to_large because of its mantissa-rounding
+--     stage.
 --
 --   Reset semantics:
 --     This module has no rst_n_i port. The data path is purely

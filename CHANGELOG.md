@@ -12,6 +12,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `lm_math_float_pkg`: pure functions returning each core's latency as a
+  function of its generics (`f_lm_fpu_sum_latency`, `f_lm_fpu_prod_latency`,
+  `f_lm_fpu_div_latency`, `f_lm_fpu_div2_latency`,
+  `f_lm_fpu_mult_cmplx_latency`, `f_lm_fpu_rounding_latency`,
+  `f_lm_fix_to_fpu_latency`, `f_lm_fpu_to_fix_latency`,
+  `f_lm_fpu_to_fpu_latency`). Additive; no existing declaration changes.
+- `tb_lm_math_latency`: measures the latency of every core in the RTL: 23
+  `dv_i`-driven DUTs, 2 `lm_math_fpu_sqrt` DUTs driven by a held
+  `enable_i`, and `lm_math_fpu_rounding`. 26 checks: 24 against the package
+  latency functions and 2 `lm_math_fpu_sqrt` checks against the
+  README-documented values. The suite is now 16 testbenches with 719 checks.
 - README: per-module reset contract (reset port, polarity, and strategy for
   every module in `src/`), including the start-up and reset caveat for the
   `lm_math_fpu_div` valid pipeline.
@@ -29,6 +40,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   2 clocks, `lm_math_fpu_sqrt` completes special inputs in 1 clock, and
   `lm_math_fpu_mult_cmplx` is `g_pipe_stages + 16` or `g_pipe_stages + 26`
   depending on `g_architecture`.
+- Source header comments: each core header now references the library
+  latency convention and its `lm_math_float_pkg` latency function;
+  `lm_math_fpu_sqrt` instead documents why it has none (its latency depends
+  on the input). This corrects headers that counted one edge fewer than the convention
+  (`lm_math_fix_to_fpu` stated 3 instead of 4; `lm_math_fpu_to_fix` and
+  `lm_math_fpu_to_fpu` were also off by one) and the approximate figures in
+  `lm_math_fpu_div` and `lm_math_fpu_sqrt`. Comment-only; no RTL change.
 
 ## [1.0.0] - 2026
 

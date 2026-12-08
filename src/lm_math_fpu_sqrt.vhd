@@ -20,10 +20,15 @@
 --   scaled mantissa X is fed to a K-cycle compare-subtract loop that
 --   produces the K most significant bits of sqrt(X). K = g_data_mant + 1.
 --
---   Latency from enable_i = '1' to done_o = '1' is approximately K + 1
---   clock cycles. The result is held on dout_o while done_o = '1';
---   pulling enable_i back to '0' returns the FSM to idle, ready for a
---   new conversion (no reset is required between conversions).
+--   Latency (see the latency convention in README.md, "Modules": the
+--   accepting edge samples enable_i = '1' while idle and the
+--   completing edge asserts done_o) is K + 1 = g_data_mant + 2 for a
+--   normal positive input and 1 for the special cases listed below.
+--   It depends on the input, so lm_math_float_pkg has no latency
+--   function for this module. The result is held on dout_o while
+--   done_o = '1'; pulling enable_i back to '0' returns the FSM to
+--   idle, ready for a new conversion (no reset is required between
+--   conversions).
 --
 --   Special cases handled:
 --     * +0 / -0 -> +0,          done_o='1', error_o='0'

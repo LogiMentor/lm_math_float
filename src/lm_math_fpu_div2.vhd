@@ -8,8 +8,10 @@
 -- Author      : Logimentor
 -------------------------------------------------------------------------------
 -- Description : Division of a floating point number by 2.
---               Latency: 2 clock cycles. No rounding is performed (mantissa
---               is shifted exactly; the rounder, if needed, can be appended
+--               Latency: f_lm_fpu_div2_latency in lm_math_float_pkg;
+--               see the latency convention in README.md ("Modules").
+--               No rounding is performed (mantissa is shifted
+--               exactly; the rounder, if needed, can be appended
 --               externally).
 --
 --   Subnormal handling:

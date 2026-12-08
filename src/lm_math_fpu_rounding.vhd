@@ -13,7 +13,10 @@
 --                 C_LM_ROUND_INF      round toward positive infinity
 --                 C_LM_ROUND_NEGINF   round toward negative infinity
 --                 C_LM_ROUND_ZERO     truncate (round toward zero)
---               Latency: 2 clock cycles (sign and car internally delayed).
+--               Latency: f_lm_fpu_rounding_latency in lm_math_float_pkg;
+--               see the latency convention in README.md ("Modules").
+--               It equals the register count from the inputs to dout_o
+--               (sign and car are delayed internally to match).
 --
 --   Reset semantics:
 --     This module has no rst_n_i port and no dv_i / dv_o handshake.
@@ -27,8 +30,7 @@
 --     here is unobservable to the user because the enclosing
 --     module's dv_o never asserts on stale data. The pipeline
 --     regs are 'U' at sim start but reach a defined value
---     after the latency documented above (2 edge-to-edge from
---     a stable input to dout_o); the enclosing module's dv
+--     after the latency documented above; the enclosing module's dv
 --     shift register absorbs that warm-up window. Modules with
 --     FSM state (lm_math_fpu_sqrt) or reset-clearable error
 --     pipelines (lm_math_fpu_div) do expose rst_n_i.

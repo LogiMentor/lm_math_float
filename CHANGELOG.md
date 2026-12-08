@@ -12,6 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `lm_math_float_pkg`: pure functions returning each core's latency as a
+  function of its generics (`f_lm_fpu_sum_latency`, `f_lm_fpu_prod_latency`,
+  `f_lm_fpu_div_latency`, `f_lm_fpu_div2_latency`,
+  `f_lm_fpu_mult_cmplx_latency`, `f_lm_fpu_rounding_latency`,
+  `f_lm_fix_to_fpu_latency`, `f_lm_fpu_to_fix_latency`,
+  `f_lm_fpu_to_fpu_latency`). Additive; no existing declaration changes.
 - README: per-module reset contract (reset port, polarity, and strategy for
   every module in `src/`), including the start-up and reset caveat for the
   `lm_math_fpu_div` valid pipeline.

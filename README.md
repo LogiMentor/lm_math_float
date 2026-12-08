@@ -74,6 +74,28 @@ no handshake and samples its inputs on each rising edge.
 | `lm_math_fpu_to_fix` | float to fixed | 4 or 5 clocks | Signed or unsigned fixed output. |
 | `lm_math_fpu_to_fpu` | float resize | 2 or 3 clocks | Supports grow/grow or shrink/shrink only. |
 
+### Latency Functions
+
+`lm_math_float_pkg` exposes each latency above as a pure function of the core
+generics, so integrators can size alignment delays without copying numbers.
+Pass the same values used to instantiate the core. The `tb_lm_math_latency`
+testbench checks every function against the latency measured on the RTL.
+
+| Module | Function |
+|---|---|
+| `lm_math_fpu_sum` | `f_lm_fpu_sum_latency` |
+| `lm_math_fpu_prod` | `f_lm_fpu_prod_latency(g_pipe_stages)` |
+| `lm_math_fpu_div` | `f_lm_fpu_div_latency(g_data_mant, g_chunk_size)` |
+| `lm_math_fpu_div2` | `f_lm_fpu_div2_latency` |
+| `lm_math_fpu_mult_cmplx` | `f_lm_fpu_mult_cmplx_latency(g_architecture, g_pipe_stages)` |
+| `lm_math_fpu_rounding` | `f_lm_fpu_rounding_latency` |
+| `lm_math_fix_to_fpu` | `f_lm_fix_to_fpu_latency` |
+| `lm_math_fpu_to_fix` | `f_lm_fpu_to_fix_latency(g_din_mant, g_fix_bpoint)` |
+| `lm_math_fpu_to_fpu` | `f_lm_fpu_to_fpu_latency(g_din_exp, g_din_mant, g_dout_exp, g_dout_mant)` |
+
+`lm_math_fpu_sqrt` has no latency function because its latency depends on the
+input; use `done_o`.
+
 ### Reset
 
 The only reset ports are the synchronous, active-low `rst_n_i` inputs on

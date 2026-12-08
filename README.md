@@ -53,14 +53,20 @@ CHANGELOG.md                  public release history
 
 ## Modules
 
+Latency is the number of valid-path registers, counting the edge that samples
+`dv_i = '1'` as edge 1: a latency of N means `dv_o = '1'` is driven by edge N.
+For `lm_math_fpu_sqrt` the handshake is `enable_i` / `done_o`.
+`lm_math_fpu_rounding` has no handshake; its figure is the register count from
+the inputs to `dout_o`.
+
 | Module | Operation | Latency | Notes |
 |---|---|---:|---|
 | `lm_math_fpu_sum` | `a + b` or `a - b` | 10 clocks | Select operation with `g_operation`. |
 | `lm_math_fpu_prod` | `a * b` | `g_pipe_stages + 6` | Uses the embedded-multiplier path. |
-| `lm_math_fpu_div` | `a / b` | about `g_data_mant/g_chunk_size + 8` | Has `rst_n_i`. |
-| `lm_math_fpu_div2` | `a / 2` | 3 clocks | Truncating divide-by-two helper. |
-| `lm_math_fpu_sqrt` | `sqrt(a)` | `g_data_mant + 2` | FSM-driven, one active input at a time. |
-| `lm_math_fpu_mult_cmplx` | complex product | depends on architecture | Supports 3- and 4-multiplier structures. |
+| `lm_math_fpu_div` | `a / b` | `ceil((g_data_mant + 2) / g_chunk_size) + 7` | Has `rst_n_i`. 14 clocks with the default generics. |
+| `lm_math_fpu_div2` | `a / 2` | 2 clocks | Truncating divide-by-two helper. |
+| `lm_math_fpu_sqrt` | `sqrt(a)` | `g_data_mant + 2` (normal input), 1 clock (special input) | FSM-driven, one active input at a time. Special inputs: zero, infinity, NaN, negative, subnormal. |
+| `lm_math_fpu_mult_cmplx` | complex product | `g_pipe_stages + 16` (`g_architecture = '1'`), `g_pipe_stages + 26` (`g_architecture = '0'`) | Supports 3- and 4-multiplier structures. |
 | `lm_math_fpu_rounding` | post-normalization rounding | 2 clocks | Four rounding modes. |
 | `lm_math_fix_to_fpu` | fixed to float | 4 clocks | Signed or unsigned fixed input. |
 | `lm_math_fpu_to_fix` | float to fixed | 4 or 5 clocks | Signed or unsigned fixed output. |

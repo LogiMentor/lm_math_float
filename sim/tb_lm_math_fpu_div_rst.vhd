@@ -307,10 +307,9 @@ begin
     v_n_checks := v_n_checks + 1;
     if error_o /= "0000000" then
       v_n_errors := v_n_errors + 1;
-      report "Phase B: clean vec produced non-zero error_o after rst. "
-             & "error_o=" & to_string(error_o)
-             & " (the rst_n_i additions to s_error / s_error_x / "
-             & "proc_final are supposed to clear this on rst)"
+      report "Phase B: no clean recovery after rst: clean vec 2.0 / 1.0 "
+             & "produced error_o=" & to_string(error_o)
+             & " (expected 0000000)"
         severity warning;
     end if;
 

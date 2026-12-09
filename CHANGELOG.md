@@ -22,13 +22,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `dv_i`-driven DUTs, 2 `lm_math_fpu_sqrt` DUTs driven by a held
   `enable_i`, and `lm_math_fpu_rounding`. 26 checks: 24 against the package
   latency functions and 2 `lm_math_fpu_sqrt` checks against the
-  README-documented values. The suite is now 16 testbenches with 719 checks.
+  README-documented values.
 - README: per-module reset contract (reset port, polarity, and strategy for
-  every module in `src/`), including the start-up and reset caveat for the
-  `lm_math_fpu_div` valid pipeline.
+  every module in `src/`).
 
 ### Fixed
 
+- `lm_math_fpu_div`: the valid pipeline is now initialized to `'0'` and
+  cleared by `rst_n_i`. `dv_o` is `'0'` from start-up without a reset, an
+  operation in flight when reset is asserted no longer produces `dv_o`, and
+  a `dv_i` pulse asserted while `rst_n_i = '0'` is ignored. Holding
+  `dv_i = '0'` and ignoring `dv_o` for the module latency after start-up or
+  reset release is no longer needed. Latency and arithmetic are unchanged.
+  Resolves "lm_math_fpu_div: valid pipeline has no initial value and is not
+  cleared by rst_n_i". `tb_lm_math_fpu_div_rst` gains 3 checks covering
+  start-up, reset with an operation in flight, and `dv_i` during reset; the
+  suite is now 16 testbenches with 722 checks.
 - README: the `lm_math_fpu_prod` latency is `g_pipe_stages + 6` (as defined
   by `C_PIPE_LATENCY` in the RTL), not `g_pipe_stages + 8`.
 - Clarify the README latency convention. Latency is the number of rising

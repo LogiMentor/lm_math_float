@@ -50,6 +50,7 @@
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
+use ieee.fixed_float_types.all;
 use ieee.float_pkg.all;
 
 library lm_math_float_lib;
@@ -228,21 +229,28 @@ architecture tb of tb_lm_math_fpu_mult_cmplx is
   end function;
 
   --* Compute "a * b" with the same FTZ rule that lm_math_fpu_prod
-  --  applies internally: if the IEEE product has exp_field = 0
-  --  (subnormal magnitude) the result is replaced by signed zero
-  --  (sign of the IEEE product preserved). Used to model each
-  --  lm_math_fpu_prod instance inside mult_cmplx -- both
-  --  architectures place FTZ at every prod output, so this same
+  --  applies internally: if the exact product is below the smallest
+  --  normal (tininess is decided before rounding) the result is
+  --  replaced by signed zero (sign of the IEEE product preserved).
+  --  The decision uses the product rounded toward zero, which is
+  --  below the smallest normal exactly when the exact product is. A
+  --  product just below the smallest normal is therefore flushed even
+  --  when round to nearest would carry it up to the smallest normal,
+  --  as in the RTL. Used
+  --  to model each lm_math_fpu_prod instance inside mult_cmplx --
+  --  both architectures place FTZ at every prod output, so this same
   --  helper applies in both reference paths (the architectures
   --  differ in WHICH products feed which downstream sum, not in
   --  whether each prod flushes).
   function f_prod_ftz(a, b : float) return float is
-    variable v : float(g_data_exp downto -g_data_mant);
-    variable s : std_logic_vector(C_W - 1 downto 0);
+    variable v    : float(g_data_exp downto -g_data_mant);
+    variable v_rz : float(g_data_exp downto -g_data_mant);
+    variable s    : std_logic_vector(C_W - 1 downto 0);
   begin
-    v := a * b;
-    s := to_slv(v);
-    if f_ref_is_subnormal(s) then
+    v    := a * b;
+    v_rz := multiply(a, b, round_style => round_zero);
+    s    := to_slv(v);
+    if f_ref_is_subnormal(to_slv(v_rz)) then
       s(C_W - 2 downto 0) := (others => '0');
       v := to_float(s, g_data_exp, g_data_mant);
     end if;

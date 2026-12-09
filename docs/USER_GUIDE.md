@@ -41,8 +41,13 @@ initialization.
 
 `lm_math_fpu_sqrt` uses a different handshake: it accepts an input on the edge
 that samples `enable_i = '1'` while idle and flags the result with `done_o`.
-`lm_math_fpu_rounding` and `lm_math_fi_mult` have no handshake. See the
-latency convention in the README "Modules" section.
+For repeated operations, the FSM must sample `enable_i = '0'` on a rising edge
+while in the done state (`done_o = '1'`): that edge returns it to idle and
+`done_o` drops. While `enable_i` stays `'1'`, the FSM holds the result with
+`done_o = '1'`, and the next operation is accepted only on a later edge that
+samples `enable_i = '1'` while idle. `lm_math_fpu_rounding` and
+`lm_math_fi_mult` have no handshake. See the latency convention in the README
+"Modules" section.
 
 `lm_math_fpu_div` and `lm_math_fpu_sqrt` expose `rst_n_i` because they contain
 state that must be explicitly cleared during operation.
@@ -237,12 +242,15 @@ Before using a module in production logic:
 1. Pick the exponent and mantissa width.
 2. Confirm the module supports that shape through its generic assertions.
 3. Budget the module latency as defined by the latency convention in the
-   README "Modules" section. The `f_lm_*_latency` functions in
-   `lm_math_float_pkg` return it for every core listed there except
-   `lm_math_fpu_sqrt`, whose latency depends on the input; wait for
+   README "Modules" section. The cores in the README "Latency Functions"
+   table have a matching `f_lm_*_latency` function in `lm_math_float_pkg`.
+   `lm_math_fi_mult`, `lm_math_int_div` and `lm_math_fpu_sqrt` have none;
+   the `lm_math_fpu_sqrt` latency depends on the input, so wait for
    `done_o`.
-4. Gate output consumption with the module's valid output (`dv_o`, or
-   `done_o` for `lm_math_fpu_sqrt`).
+4. For modules with a handshake, gate output consumption with the module's
+   valid output (`dv_o`, or `done_o` for `lm_math_fpu_sqrt`). Modules with no
+   handshake (`lm_math_fpu_rounding`, `lm_math_fi_mult`) have no valid output
+   to gate on.
 5. Gate special-input behavior with `error_o` when present.
 6. Decide whether the documented subnormal behavior is acceptable.
 7. Run the matching testbench after any local modification.

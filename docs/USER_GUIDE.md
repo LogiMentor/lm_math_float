@@ -76,6 +76,7 @@ Subnormal handling is module-specific:
 | `lm_math_fpu_div` | Includes tested denormal and boundary division cases. |
 | `lm_math_fpu_prod` | Flushes products below the smallest normal to signed zero, deciding tininess before rounding, while selected subnormal-input normal-result cases are supported. |
 | `lm_math_fpu_sqrt` | Positive denormal input returns `+0` and flags `error_o`. |
+| `lm_math_fpu_to_fpu` | Large to small: results below the smallest normal are produced as subnormals, rounded to nearest with ties away from zero like normal results; a subnormal input is processed as if it had an implicit 1, which still gives the correct `+-0` for every standard format pair. Small to large: a denormal input is normalized into a normal output (the module header lists a limit for formats whose exponents differ by one bit). |
 | converters and composite modules | Behavior is documented in the module and testbench headers. |
 
 Use the module header plus `TESTPLAN.md` as the contract for edge cases.

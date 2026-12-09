@@ -28,6 +28,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `lm_math_fpu_to_fpu`, large-to-small direction: rounding now reads the
+  guard bit (the first dropped mantissa bit) instead of the second one, and
+  a round-up of an all-ones mantissa carries into the exponent instead of
+  wrapping the mantissa to zero. A round-up from the largest finite exponent
+  now gives `+-inf`. For example, double `(2 - 2^-23) + 2^-25` now gives
+  `3FFFFFFF` (it gave `3F800000`, 1.0), and `(2 - 2^-23) + 2^-24` gives
+  `40000000` (it gave `3FFFFFFF`). Subnormal results are rounded with the
+  bit at their own position (it was always the bit for a shift of 0), the
+  largest subnormal rounds up to the smallest normal (it wrapped to `+-0`),
+  and half the smallest subnormal rounds up to it (it was flushed). The
+  module rounds to nearest, ties away from zero, as before; latency is
+  unchanged. Resolves "lm_math_fpu_to_fpu: large-to-small rounding reads
+  the wrong bit and wraps the mantissa". `tb_lm_math_fpu_to_fpu` gains a
+  bit-exact phase on a third DUT sized by testbench generics: 31 cases in
+  both signs (62 checks), 44 of which fail on the previous RTL. The suite
+  is now 16 testbenches with 818 checks.
+- `lm_math_fpu_to_fpu`: the module header now documents two known limits
+  that stay in this release: a subnormal input in the large-to-small
+  direction is processed as if it had an implicit 1 (the result is still
+  correct for every standard format pair), and the small-to-large
+  direction wraps the exponent when a subnormal input needs a subnormal
+  output ("lm_math_fpu_to_fpu: small-to-large wraps the exponent when a
+  subnormal input needs a subnormal output").
 - `lm_math_fpu_prod`: products in the largest finite binade
   (`[2^127, 2^128)` in single precision) now reach the rounder. They used to
   be forced to `+-inf`, with `error_o` clear. The rounder may still round

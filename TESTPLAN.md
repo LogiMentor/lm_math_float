@@ -32,7 +32,7 @@ Each TB also has its own `run_tb_<name>.do` for focused debug.
 | `tb_lm_math_fpu_sum`        | PASS | 120 | 2 (add + sub) | 18 normals × 4 (incl. add-side exact cancellation 1.0 + -1.0 and alignment-shift saturation 1e+30 + 1e-30), 10 special × 2 (every `error_o` bit on both signs: -inf-A on bit 2, -NaN-A on bit 0, -NaN-B on bit 1, -inf-B on bit 3 — all sign='1' — plus +inf + -inf where both inf flags fire), 7 denormal-arithmetic × 4 (incl. negative-denormal sign propagation), `dv_pre_o`→`dv_o` invariant |
 | `tb_lm_math_fpu_prod`       | PASS | 59 | 1 | 16 normals + 9 special (NaN/inf/0×inf) + 6 FTZ (subnormal product → ±0, incl. the denormal×normal cases that pin the 2.0.1 s_delta-alignment fix) + 3 subnormal-input rescue (subnormal×normal → normal-magnitude product, pin the 2.0.2 effective-biased-exp fix), 7-bit `error_o` decoder |
 | `tb_lm_math_fpu_div`        | PASS | 63 | 1 | 16 normals + 15 special (÷0, inf/0, NaN, over-range, all error_o bits 0/1/2/4/5 on both signs) + 9 denormal/boundary (denormal÷normal, normal÷denormal, denormal÷denormal, subnormal-magnitude result via proc_final's else branch on both signs, overflow→+inf, negative variants) |
-| `tb_lm_math_fpu_div_rst`    | PASS |  8 | 1 | start-up: `dv_o = '0'` from time 0 with no reset; mid-stream rst pulse: sanity over-range + no `dv_o` from the in-flight vector across rst + clean-vec-after-rst proves `s_error` / `s_error_x` / `proc_final` rst paths clear stale `error_o(6)`; `dv_i` pulse during rst is ignored |
+| `tb_lm_math_fpu_div_rst`    | PASS |  8 | 1 | start-up: `dv_o = '0'` from time 0 with no reset (valid stages up to the `dv_o` tap); mid-stream rst pulse: sanity over-range + no `dv_o` from the in-flight vector across rst + clean recovery (clean vec after rst: `dv_o`, `error_o = "0000000"`, quotient); `dv_i` pulse during rst is ignored |
 | `tb_lm_math_fpu_div2`       | PASS | 20 | 1 | 12 normals (incl. exact smallest-normal 2^-126 on the car=1 path) + 4 exponent-boundary + 3 denormal-magnitude (pin the proc_mant_result denormal fix; one negative variant locks down sign propagation on car=0) + 1 raw -0.0 bit pattern (sign preservation on zero) |
 | `tb_lm_math_fpu_sqrt`       | PASS | 44 | 1 | 16 normals incl. exponent boundaries, identity 1.0 and small power-of-2 0.0625; 16 back-to-back; 12 special cases (±0, +∞, sNaN ±, qNaN ±, negative finite, smallest +denormal, largest +denormal, negative denormal) |
 | `tb_lm_math_fpu_sqrt_rst`   | PASS |  5 | 1 | mid-stream rst pulse: sanity `sqrt(4)` + interrupted `sqrt(16)` + clean `sqrt(9)` proves the FSM lands back in `s_idle` and clears `s_q`/`s_r`/`s_x`/`s_error` |
@@ -524,8 +524,9 @@ phases, 8 checks:
 * Phase 0 — start-up. Holds `rst_n_i = '1'` and `dv_i = '0'` from
   time 0 for the module latency plus 2 clocks, then applies the initial
   5-cycle reset. `dv_o` must read `'0'` at time 0 and after every edge
-  of that window; the reset-free part proves every stage of the valid
-  pipeline is initialized.
+  of that window. `dv_o` is the `s_dv(C_INTDIV_LATENCY + 7)` tap, so the
+  reset-free part observes the initial value of the valid stages up to
+  that tap; later stages do not reach `dv_o` and are not observed.
 * Phase A — sanity. Drives an over-range pair (`1.0e30 / 1.0e-10`)
   and waits the full latency, confirming `error_o(6) = '1'` arrives
   at `dv_o` time. Proves the over-range detection works in normal
@@ -537,11 +538,12 @@ phases, 8 checks:
   `rst_n_i = '0'` to the end of that window: the in-flight valid bit
   is cleared, not delivered. It then drives a clean `2.0 / 1.0`
   and waits the latency. Verifies `dv_o = '1'` with
-  `error_o = "0000000"` and `quotient_o ≈ 2.0` within 1 ULP. Without
-  the rst additions on `s_error` / `s_error_x` / `proc_final` (PR
-  #3), the stale bit-6 `'1'` would still be present in the
-  shift register and would surface as `error_o(6) = '1'` on the
-  clean vector.
+  `error_o = "0000000"` and `quotient_o ≈ 2.0` within 1 ULP. This
+  shows clean recovery after reset. It does not show that the
+  `s_error` / `s_error_x` / `proc_final` reset branches clear stale
+  state: the `error_o` and `quotient_o` seen at a vector's `dv_o` are
+  computed from that vector's own operands, so these checks also pass
+  with those branches removed.
 * Phase C — `dv_i` during rst. Pulses `dv_i = '1'` for one clock
   while `rst_n_i = '0'`, releases reset, and holds `dv_i = '0'` for
   twice the latency. `dv_o` must read `'0'` throughout: a `dv_i` pulse

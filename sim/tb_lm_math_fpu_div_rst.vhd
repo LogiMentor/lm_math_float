@@ -2,10 +2,11 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Copyright 2026 Logimentor
 -- Testbench  : tb_lm_math_fpu_div_rst
--- Description: Validates the start-up state and the rst_n_i pipelines of
---              lm_math_fpu_div, including mid-stream reset.
+-- Description: Checks the start-up state of the lm_math_fpu_div valid
+--              pipeline, its clearing by rst_n_i, and clean recovery
+--              after a mid-stream reset.
 --
---              The test covers the module's reset-clearable paths:
+--              Reset-clearable paths of the module:
 --                * gen_dv         -> s_dv(1..N)            (valid pipeline,
 --                                                           also initialized)
 --                * proc_errors    -> s_error(0)
@@ -13,13 +14,25 @@
 --                * proc_final     -> s_car / s_mant / s_error_x(0)
 --                * gen_error_x    -> s_error_x(1..M)       (entire pipeline)
 --
+--              Only the gen_dv clear is checked directly (Phases B and
+--              C). For the other paths the bench checks clean recovery:
+--              a clean vector after reset has error_o = "0000000" and
+--              the right quotient. That does not show those branches
+--              clear stale state: the error_o and quotient_o seen at a
+--              vector's dv_o are computed from that vector's own
+--              operands, so the checks also pass with those reset
+--              branches removed.
+--
 --              Strategy:
 --                Phase 0 (start-up)
 --                  rst_n_i = '1' and dv_i = '0' from time 0 for
 --                  C_LATENCY + 2 clocks, then the initial 5-cycle reset.
 --                  dv_o must read '0' at time 0 and after every edge of
---                  that window. The reset-free part proves every stage
---                  of the valid pipeline has an initial value. (1 check)
+--                  that window. dv_o is the s_dv(C_INTDIV_LATENCY + 7)
+--                  tap, so the reset-free part observes the initial
+--                  value of the valid stages up to that tap; the stages
+--                  after the tap do not reach dv_o and are not observed.
+--                  (1 check)
 --                Phase A (sanity)
 --                  Drive an over-range pair (1.0e30 / 1.0e-10) so the
 --                  module raises error_o(6) at the head of its 7-bit
@@ -36,10 +49,9 @@
 --                  delivered. Then drive a clean pair (2.0 / 1.0) and
 --                  wait the latency. Confirm dv_o pulses with
 --                  error_o = "0000000" and quotient_o = 2.0 within
---                  1 ULP. Without the rst additions on s_error /
---                  s_error_x / proc_final, the stale bit-6 '1' would
---                  still propagate out as error_o(6) on the clean
---                  vector. (4 checks)
+--                  1 ULP: clean recovery, not proof that the error and
+--                  final-stage reset branches clear stale state (see
+--                  above). (4 checks)
 --                Phase C (dv_i during rst)
 --                  Assert rst_n_i = '0', pulse dv_i = '1' for one clock
 --                  while reset is asserted, hold reset 2 more cycles,

@@ -39,6 +39,11 @@ an explicit reset rely on initialized pipeline-valid registers so `dv_o`
 starts at `'0'` in simulation and on FPGA flows that preserve register
 initialization.
 
+`lm_math_fpu_sqrt` uses a different handshake: it accepts an input on the edge
+that samples `enable_i = '1'` while idle and flags the result with `done_o`.
+`lm_math_fpu_rounding` and `lm_math_fi_mult` have no handshake. See the
+latency convention in the README "Modules" section.
+
 `lm_math_fpu_div` and `lm_math_fpu_sqrt` expose `rst_n_i` because they contain
 state that must be explicitly cleared during operation.
 
@@ -231,8 +236,13 @@ Before using a module in production logic:
 
 1. Pick the exponent and mantissa width.
 2. Confirm the module supports that shape through its generic assertions.
-3. Budget the documented `dv_i` to `dv_o` latency.
-4. Gate output consumption with `dv_o`.
+3. Budget the module latency as defined by the latency convention in the
+   README "Modules" section. The `f_lm_*_latency` functions in
+   `lm_math_float_pkg` return it for every core listed there except
+   `lm_math_fpu_sqrt`, whose latency depends on the input; wait for
+   `done_o`.
+4. Gate output consumption with the module's valid output (`dv_o`, or
+   `done_o` for `lm_math_fpu_sqrt`).
 5. Gate special-input behavior with `error_o` when present.
 6. Decide whether the documented subnormal behavior is acceptable.
 7. Run the matching testbench after any local modification.

@@ -32,7 +32,7 @@ Each TB also has its own `run_tb_<name>.do` for focused debug.
 | `tb_lm_math_fpu_sum`        | PASS | 120 | 2 (add + sub) | 18 normals × 4 (incl. add-side exact cancellation 1.0 + -1.0 and alignment-shift saturation 1e+30 + 1e-30), 10 special × 2 (every `error_o` bit on both signs: -inf-A on bit 2, -NaN-A on bit 0, -NaN-B on bit 1, -inf-B on bit 3 — all sign='1' — plus +inf + -inf where both inf flags fire), 7 denormal-arithmetic × 4 (incl. negative-denormal sign propagation), `dv_pre_o`→`dv_o` invariant |
 | `tb_lm_math_fpu_prod`       | PASS | 59 | 1 | 16 normals + 9 special (NaN/inf/0×inf) + 6 FTZ (subnormal product → ±0, incl. the denormal×normal cases that pin the 2.0.1 s_delta-alignment fix) + 3 subnormal-input rescue (subnormal×normal → normal-magnitude product, pin the 2.0.2 effective-biased-exp fix), 7-bit `error_o` decoder |
 | `tb_lm_math_fpu_div`        | PASS | 63 | 1 | 16 normals + 15 special (÷0, inf/0, NaN, over-range, all error_o bits 0/1/2/4/5 on both signs) + 9 denormal/boundary (denormal÷normal, normal÷denormal, denormal÷denormal, subnormal-magnitude result via proc_final's else branch on both signs, overflow→+inf, negative variants) |
-| `tb_lm_math_fpu_div_rst`    | PASS |  5 | 1 | mid-stream rst pulse: sanity over-range + clean-vec-after-rst proves `s_error` / `s_error_x` / `proc_final` rst paths clear stale `error_o(6)` |
+| `tb_lm_math_fpu_div_rst`    | PASS |  8 | 1 | start-up: `dv_o = '0'` from time 0 with no reset (valid stages up to the `dv_o` tap); mid-stream rst pulse: sanity over-range + no `dv_o` from the in-flight vector across rst + clean recovery (clean vec after rst: `dv_o`, `error_o = "0000000"`, quotient); `dv_i` pulse during rst is ignored |
 | `tb_lm_math_fpu_div2`       | PASS | 20 | 1 | 12 normals (incl. exact smallest-normal 2^-126 on the car=1 path) + 4 exponent-boundary + 3 denormal-magnitude (pin the proc_mant_result denormal fix; one negative variant locks down sign propagation on car=0) + 1 raw -0.0 bit pattern (sign preservation on zero) |
 | `tb_lm_math_fpu_sqrt`       | PASS | 44 | 1 | 16 normals incl. exponent boundaries, identity 1.0 and small power-of-2 0.0625; 16 back-to-back; 12 special cases (±0, +∞, sNaN ±, qNaN ±, negative finite, smallest +denormal, largest +denormal, negative denormal) |
 | `tb_lm_math_fpu_sqrt_rst`   | PASS |  5 | 1 | mid-stream rst pulse: sanity `sqrt(4)` + interrupted `sqrt(16)` + clean `sqrt(9)` proves the FSM lands back in `s_idle` and clears `s_q`/`s_r`/`s_x`/`s_error` |
@@ -42,7 +42,7 @@ Each TB also has its own `run_tb_<name>.do` for focused debug.
 | `tb_lm_math_fpu_to_fpu`     | PASS | 38 | 2 (l2s + s2l) | 10 l2s normals + 3 boundary + 6 s2l-denormal × 2 + 3 special, 10 s2l normals + 6 s2l-denormal (single denormal → double normal, exercises gen_small_to_large's shift-and-rebias + ±0 zero-detect leg) |
 | `tb_lm_math_fpu_rounding`   | PASS | 56 | 4 (one per mode) | 14 vectors × 4 modes (ZERO / NEAREST / INF / NEGINF). Full (sign × guard) matrix on the normal path, mantissa-overflow exponent bump on both signs, denormal-becoming-normal on guard=11 and guard=10 for both signs |
 | `tb_lm_math_latency`        | PASS | 26 | 26 | Latency of every core measured from the RTL and compared with the `lm_math_float_pkg` latency functions: sum ×2, prod ×4 (`g_pipe_stages` 2/3/5/8), div ×5 (incl. `g_chunk_size` 1 and > `g_data_mant`), div2, mult_cmplx ×4 (both architectures), fix_to_fpu ×2, to_fix ×3 (every branch), to_fpu ×2 (both branches), rounding, plus sqrt normal/special against the README values |
-| **Total**                   | **PASS** | **719** | — | — |
+| **Total**                   | **PASS** | **722** | — | — |
 
 ## How to read the table
 
@@ -518,21 +518,36 @@ from the DUT), so the TB is a real independent reference, not a
 self-comparison.
 
 ### `tb_lm_math_fpu_div_rst`
-Mid-stream `rst_n_i` pulse on `lm_math_fpu_div`. Two phases:
+Start-up state and mid-stream `rst_n_i` pulse on `lm_math_fpu_div`. Four
+phases, 8 checks:
 
+* Phase 0 — start-up. Holds `rst_n_i = '1'` and `dv_i = '0'` from
+  time 0 for the module latency plus 2 clocks, then applies the initial
+  5-cycle reset. `dv_o` must read `'0'` at time 0 and after every edge
+  of that window. `dv_o` is the `s_dv(C_INTDIV_LATENCY + 7)` tap, so the
+  reset-free part observes the initial value of the valid stages up to
+  that tap; later stages do not reach `dv_o` and are not observed.
 * Phase A — sanity. Drives an over-range pair (`1.0e30 / 1.0e-10`)
   and waits the full latency, confirming `error_o(6) = '1'` arrives
   at `dv_o` time. Proves the over-range detection works in normal
   operation.
 * Phase B — rst test. Drives the same over-range pair, asserts
-  `rst_n_i = '0'` for 5 cycles BEFORE the bit-6 `'1'` reaches the
-  output, lets the pipeline flush, then drives a clean `2.0 / 1.0`
+  `rst_n_i = '0'` for 5 cycles BEFORE its `dv_o` and its bit-6 `'1'`
+  reach the output, then holds `dv_i = '0'` for twice the latency.
+  `dv_o` must read `'0'` from the first edge that samples
+  `rst_n_i = '0'` to the end of that window: the in-flight valid bit
+  is cleared, not delivered. It then drives a clean `2.0 / 1.0`
   and waits the latency. Verifies `dv_o = '1'` with
-  `error_o = "0000000"` and `quotient_o ≈ 2.0` within 1 ULP. Without
-  the rst additions on `s_error` / `s_error_x` / `proc_final` (PR
-  #3), the stale bit-6 `'1'` would still be present in the
-  shift register and would surface as `error_o(6) = '1'` on the
-  clean vector.
+  `error_o = "0000000"` and `quotient_o ≈ 2.0` within 1 ULP. This
+  shows clean recovery after reset. It does not show that the
+  `s_error` / `s_error_x` / `proc_final` reset branches clear stale
+  state: the `error_o` and `quotient_o` seen at a vector's `dv_o` are
+  computed from that vector's own operands, so these checks also pass
+  with those branches removed.
+* Phase C — `dv_i` during rst. Pulses `dv_i = '1'` for one clock
+  while `rst_n_i = '0'`, releases reset, and holds `dv_i = '0'` for
+  twice the latency. `dv_o` must read `'0'` throughout: a `dv_i` pulse
+  sampled during reset is ignored.
 
 ### `tb_lm_math_fpu_sqrt_rst`
 Mid-stream `rst_n_i` pulse on `lm_math_fpu_sqrt`. Two phases:
@@ -553,9 +568,7 @@ Latency regression for the `f_lm_*_latency` functions of
 rising clock edges from the edge that accepts the input to the edge that
 produces the result, inclusive.
 
-* Handshake cores: after a 100-cycle warm-up with `dv_i = '0'` (which also
-  flushes the uninitialized `lm_math_fpu_div` valid pipeline; see "lm_math_fpu_div:
-  valid pipeline has no initial value and is not cleared by rst_n_i"), one
+* Handshake cores: after a 100-cycle warm-up with `dv_i = '0'`, one
   single-cycle `dv_i` pulse is applied to the 23 `dv_i`-driven DUTs at
   once; on the same edge `enable_i` rises and is held for the 2
   `lm_math_fpu_sqrt` DUTs. Each DUT's latency is the first edge after which
@@ -591,12 +604,14 @@ intentional limits of the current sim plan.
 * Mid-stream rst is now covered for `div` and `sqrt`. `prod`, `sum`,
   `mult_cmplx`, `rounding`, the format converters, and `div2` have
   no reset port, so this remains untested for those modules.
-* `s_dv` shift registers (in `div`) and other data-path shift
-  registers throughout the library do NOT have rst. Stale dv pulses
-  can surface as spurious `dv_o = '1'` during/after rst. The TBs
-  flush this by ignoring any output until a deterministic
-  post-latency window after the next driven `dv_i = '1'`. Adding
-  data-path rst is a scope decision, not currently planned.
+* The `lm_math_fpu_div` valid pipeline (`s_dv`) is initialized and
+  cleared by `rst_n_i`; `tb_lm_math_fpu_div_rst` checks that `dv_o`
+  stays `'0'` through start-up and across reset. The divider's
+  data-path registers that `rst_n_i` does not clear are qualified by
+  its external `dv_o`: `quotient_o` and `error_o` are meaningful only
+  while `dv_o = '1'`. Data-path shift registers elsewhere in the
+  library do NOT have rst either. Adding data-path rst is a scope
+  decision, not currently planned.
 * Denormal arithmetic in `sum` is now covered (6 vectors crossing
   every branch of the subnormal code path). `prod` and `div`
   remain untested for denormal inputs; their behavior is undefined

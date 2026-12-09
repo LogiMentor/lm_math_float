@@ -55,6 +55,16 @@
 --     * error_o is NOT set for either case; subnormal arithmetic is
 --       silent. The integration with the rest of the library
 --       (which is FTZ-leaning) has not been validated by the TB.
+--
+--   Reset semantics:
+--     rst_n_i is synchronous and active-low. It clears the valid
+--     pipeline (s_dv), the error pipelines (s_error, s_error_x) and
+--     the exponent and mantissa registers feeding the rounder
+--     (s_car, s_mant). An operation in flight when rst_n_i is
+--     asserted never produces dv_o, and a dv_i pulse sampled while
+--     rst_n_i = '0' is ignored. The valid pipeline is also
+--     initialized to '0', so dv_o is '0' from start-up without a
+--     reset. Latency and arithmetic are unaffected.
 -------------------------------------------------------------------------------
 -------------------------------------------------------------------------------
 -- Revision History:
@@ -126,7 +136,8 @@ architecture a_rtl of lm_math_fpu_div is
   signal s_denom           : unsigned(g_data_mant downto 0);
   signal s_numer_d         : unsigned(g_data_mant downto 0);
   signal s_denom_d         : unsigned(g_data_mant downto 0);
-  signal s_dv              : std_logic_vector(0 to C_LATENCY + 10);
+  signal s_dv              : std_logic_vector(0 to C_LATENCY + 10)
+                           := (others => '0');
   signal s_int_res         : std_logic_vector(g_data_mant + 1 downto 0);
   signal s_int_res_d       : std_logic_vector(g_data_mant + 1 downto 0);
 
@@ -281,7 +292,11 @@ begin
     process(clk_i)
     begin
       if rising_edge(clk_i) then
-        s_dv(i + 1) <= s_dv(i);
+        if rst_n_i = '0' then
+          s_dv(i + 1) <= '0';
+        else
+          s_dv(i + 1) <= s_dv(i);
+        end if;
       end if;
     end process;
   end generate gen_dv;

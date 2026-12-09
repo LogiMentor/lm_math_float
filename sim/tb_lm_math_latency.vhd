@@ -44,9 +44,6 @@
 --                * sqrt (no package function, input-dependent): normal
 --                  input (g_data_mant + 2) and special input (1), the
 --                  values documented in the README.
---
---              The warm-up also flushes the lm_math_fpu_div valid
---              pipeline, which has no initial value.
 --=============================================================================
 
 library ieee;

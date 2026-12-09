@@ -108,11 +108,11 @@ values, the target flow must preserve them. See
 |---|---|---|
 | `lm_math_fpu_sum` | none | Valid, error, and alignment delay lines initialized to `'0'`. |
 | `lm_math_fpu_prod` | none | Valid, error, sign, and exponent delay lines initialized to `'0'`. |
-| `lm_math_fpu_div` | `rst_n_i`, synchronous, active-low | Clears the error pipelines and the exponent and mantissa registers feeding the rounder. The valid pipeline has no initial value and continues shifting during reset. Hold `dv_i = '0'` and disregard `dv_o` for at least the module latency after start-up and after reset is released. See "lm_math_fpu_div: valid pipeline has no initial value and is not cleared by rst_n_i". |
+| `lm_math_fpu_div` | `rst_n_i`, synchronous, active-low | Clears the valid pipeline, the error pipelines, and the exponent and mantissa registers feeding the rounder, so an operation in flight when reset is asserted does not produce `dv_o`. A `dv_i` pulse asserted while `rst_n_i = '0'` is ignored. The valid pipeline is also initialized to `'0'`, so `dv_o` starts at `'0'` without a reset. |
 | `lm_math_fpu_div2` | none | Valid delay line initialized to `'0'`. |
 | `lm_math_fpu_sqrt` | `rst_n_i`, synchronous, active-low | Returns the FSM to idle and clears the iteration counter, radicand, partial root, remainder, result register, and error flag. The FSM state is also initialized, so `done_o` starts at `'0'` without a reset. |
 | `lm_math_fpu_mult_cmplx` | none | Inherits the strategy of its internal `lm_math_fpu_prod` and `lm_math_fpu_sum` instances; operand-alignment delay lines initialized to `'0'`. |
-| `lm_math_fpu_rounding` | none | No handshake or register initial values. The enclosing core masks the rounder's start-up state when callers honor the core's handshake. For `lm_math_fpu_div`, callers must also follow the flush procedure in the divider row because its valid pipeline starts undefined. See "lm_math_fpu_div: valid pipeline has no initial value and is not cleared by rst_n_i". |
+| `lm_math_fpu_rounding` | none | No handshake or register initial values. The enclosing core masks the rounder's start-up state when callers honor the core's handshake. |
 | `lm_math_fix_to_fpu` | none | Valid and sign delay lines initialized to `'0'`. |
 | `lm_math_fpu_to_fix` | none | Valid and sign delay lines initialized to `'0'` in every generate branch. |
 | `lm_math_fpu_to_fpu` | none | Valid registers initialized to `'0'` in every generate branch. |
@@ -178,7 +178,7 @@ repository root or under source/script/documentation directories.
 
 ## Verification Status
 
-The suite contains 16 self-checking testbenches with 719 documented checks.
+The suite contains 16 self-checking testbenches with 722 documented checks.
 Coverage includes direct helper regressions, normal arithmetic, selected IEEE
 special encodings, subnormal and flush-to-zero behavior, conversion
 boundaries, complex-product architectures, mid-stream reset tests for the

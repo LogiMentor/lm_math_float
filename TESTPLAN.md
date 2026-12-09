@@ -566,9 +566,7 @@ Latency regression for the `f_lm_*_latency` functions of
 rising clock edges from the edge that accepts the input to the edge that
 produces the result, inclusive.
 
-* Handshake cores: after a 100-cycle warm-up with `dv_i = '0'` (which also
-  flushes the uninitialized `lm_math_fpu_div` valid pipeline; see "lm_math_fpu_div:
-  valid pipeline has no initial value and is not cleared by rst_n_i"), one
+* Handshake cores: after a 100-cycle warm-up with `dv_i = '0'`, one
   single-cycle `dv_i` pulse is applied to the 23 `dv_i`-driven DUTs at
   once; on the same edge `enable_i` rises and is held for the 2
   `lm_math_fpu_sqrt` DUTs. Each DUT's latency is the first edge after which
@@ -604,11 +602,11 @@ intentional limits of the current sim plan.
 * Mid-stream rst is now covered for `div` and `sqrt`. `prod`, `sum`,
   `mult_cmplx`, `rounding`, the format converters, and `div2` have
   no reset port, so this remains untested for those modules.
-* `s_dv` shift registers (in `div`) and other data-path shift
-  registers throughout the library do NOT have rst. Stale dv pulses
-  can surface as spurious `dv_o = '1'` during/after rst. The TBs
-  flush this by ignoring any output until a deterministic
-  post-latency window after the next driven `dv_i = '1'`. Adding
+* The `lm_math_fpu_div` valid pipeline (`s_dv`) is initialized and
+  cleared by `rst_n_i`; `tb_lm_math_fpu_div_rst` checks that `dv_o`
+  stays `'0'` through start-up and across reset. Data-path shift
+  registers throughout the library do NOT have rst; their contents
+  are only consumed when the valid pipeline flags them. Adding
   data-path rst is a scope decision, not currently planned.
 * Denormal arithmetic in `sum` is now covered (6 vectors crossing
   every branch of the subnormal code path). `prod` and `div`

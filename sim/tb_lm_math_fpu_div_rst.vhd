@@ -2,30 +2,50 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Copyright 2026 Logimentor
 -- Testbench  : tb_lm_math_fpu_div_rst
--- Description: Validates the rst_n_i pipelines of lm_math_fpu_div under
---              mid-stream reset.
+-- Description: Validates the start-up state and the rst_n_i pipelines of
+--              lm_math_fpu_div, including mid-stream reset.
 --
 --              The test covers the module's reset-clearable paths:
+--                * gen_dv         -> s_dv(1..N)            (valid pipeline,
+--                                                           also initialized)
 --                * proc_errors    -> s_error(0)
 --                * gen_error      -> s_error(1..N)         (entire pipeline)
 --                * proc_final     -> s_car / s_mant / s_error_x(0)
 --                * gen_error_x    -> s_error_x(1..M)       (entire pipeline)
 --
 --              Strategy:
+--                Phase 0 (start-up)
+--                  rst_n_i = '1' and dv_i = '0' from time 0 for
+--                  C_LATENCY + 2 clocks, then the initial 5-cycle reset.
+--                  dv_o must read '0' at time 0 and after every edge of
+--                  that window. The reset-free part proves every stage
+--                  of the valid pipeline has an initial value. (1 check)
 --                Phase A (sanity)
 --                  Drive an over-range pair (1.0e30 / 1.0e-10) so the
 --                  module raises error_o(6) at the head of its 7-bit
 --                  error_o vector. Wait the full latency, confirm
---                  error_o(6) = '1' on dv_o.
---                Phase B (rst test)
+--                  dv_o = '1' and error_o(6) = '1'. (2 checks)
+--                Phase B (mid-stream rst)
 --                  Drive the same over-range pair again, but assert
---                  rst_n_i = '0' just BEFORE the over-range bit reaches
---                  the output. Hold rst for 5 cycles, deassert. Drive a
---                  clean pair (2.0 / 1.0) and wait the latency. Confirm
---                  dv_o pulses with error_o = "0000000". Without the
---                  rst additions on s_error / s_error_x / proc_final,
---                  the stale bit-6 '1' would still propagate out as
---                  error_o(6) on the clean vector.
+--                  rst_n_i = '0' just BEFORE its dv_o and its bit-6 '1'
+--                  reach the output. Hold rst for 5 cycles, deassert,
+--                  hold dv_i = '0' for 2 * C_LATENCY clocks. dv_o must
+--                  read '0' from the first edge that samples
+--                  rst_n_i = '0' to the end of that window: the
+--                  in-flight valid bit is cleared by reset, not
+--                  delivered. Then drive a clean pair (2.0 / 1.0) and
+--                  wait the latency. Confirm dv_o pulses with
+--                  error_o = "0000000" and quotient_o = 2.0 within
+--                  1 ULP. Without the rst additions on s_error /
+--                  s_error_x / proc_final, the stale bit-6 '1' would
+--                  still propagate out as error_o(6) on the clean
+--                  vector. (4 checks)
+--                Phase C (dv_i during rst)
+--                  Assert rst_n_i = '0', pulse dv_i = '1' for one clock
+--                  while reset is asserted, hold reset 2 more cycles,
+--                  deassert, hold dv_i = '0' for 2 * C_LATENCY clocks.
+--                  dv_o must read '0' throughout: a dv_i pulse sampled
+--                  while rst_n_i = '0' is ignored. (1 check)
 --
 --              Latency: dv_o = s_dv(C_INTDIV_LATENCY + 7). With
 --              g_data_mant = 23 and g_chunk_size = 4, C_INTDIV_LATENCY
@@ -58,7 +78,7 @@ architecture tb of tb_lm_math_fpu_div_rst is
                                    / g_chunk_size) + 7;
 
   signal clk_i      : std_logic := '0';
-  signal rst_n_i    : std_logic := '0';
+  signal rst_n_i    : std_logic := '1';
   signal dv_i       : std_logic := '0';
   signal dividend_i : std_logic_vector(C_W - 1 downto 0) := (others => '0');
   signal divisor_i  : std_logic_vector(C_W - 1 downto 0) := (others => '0');
@@ -120,15 +140,69 @@ begin
     variable v_n_errors : natural := 0;
     variable v_n_checks : natural := 0;
     variable v_timeout  : natural;
+    --   quiet-window state: dv_o must read '0' at every sample of the
+    --   window; the first offending sample is kept for the report
+    variable v_edge     : natural;
+    variable v_bad      : boolean;
+    variable v_bad_edge : natural;
+    variable v_bad_val  : std_logic;
+
+    --* Open a quiet window (sample counter restarts at 0).
+    procedure p_quiet_start is
+    begin
+      v_edge := 0;
+      v_bad  := false;
+    end procedure;
+
+    --* Sample dv_o for the open quiet window, then count the sample.
+    procedure p_quiet_sample is
+    begin
+      if dv_o /= '0' and not v_bad then
+        v_bad      := true;
+        v_bad_edge := v_edge;
+        v_bad_val  := dv_o;
+      end if;
+      v_edge := v_edge + 1;
+    end procedure;
+
+    --* Advance one rising edge, let dv_o settle, sample it.
+    procedure p_quiet_edge is
+    begin
+      wait until rising_edge(clk_i);
+      wait for 1 ps;
+      p_quiet_sample;
+    end procedure;
+
+    --* Close the quiet window as one check.
+    procedure p_quiet_check(constant name : string) is
+    begin
+      v_n_checks := v_n_checks + 1;
+      if v_bad then
+        v_n_errors := v_n_errors + 1;
+        report name & ": spurious dv_o = '" & std_logic'image(v_bad_val)(2)
+               & "' at sample " & integer'image(v_bad_edge)
+               & " of " & integer'image(v_edge)
+               & " (dv_o must stay '0' while dv_i is held low)"
+          severity warning;
+      end if;
+    end procedure;
+
   begin
     -- ===================================================================
-    -- Initial reset
+    -- Phase 0: start-up. No reset and dv_i = '0' for C_LATENCY + 2
+    -- clocks, then the initial reset. dv_o must be '0' throughout,
+    -- including time 0 (sample 0), before any clock edge.
     -- ===================================================================
+    p_quiet_start;
+    wait for 1 ps;
+    p_quiet_sample;
+    for i in 1 to C_LATENCY + 2 loop p_quiet_edge; end loop;
+
     rst_n_i <= '0';
-    dv_i    <= '0';
-    for i in 1 to 5 loop wait until rising_edge(clk_i); end loop;
+    for i in 1 to 5 loop p_quiet_edge; end loop;
     rst_n_i <= '1';
-    wait until rising_edge(clk_i);
+    p_quiet_edge;
+    p_quiet_check("Phase 0 (start-up)");
 
     -- ===================================================================
     -- Phase A: sanity. Drive over-range, wait full latency, check
@@ -173,8 +247,9 @@ begin
 
     -- ===================================================================
     -- Phase B: mid-stream rst. Drive over-range, then assert rst before
-    -- the bit-6 '1' has propagated out, then drive a clean vec and check
-    -- the clean output has error_o = "0000000".
+    -- its dv_o and bit-6 '1' have propagated out. The in-flight valid
+    -- bit must be cleared (no dv_o through reset and the following
+    -- window), then a clean vec must come out with error_o = "0000000".
     -- ===================================================================
     dividend_i <= f_normal(1.0e30);
     divisor_i  <= f_normal(1.0e-10);
@@ -186,15 +261,15 @@ begin
     --   but its dv_o has not yet fired
     for i in 1 to C_LATENCY - 3 loop wait until rising_edge(clk_i); end loop;
 
-    --   pulse rst MID-PIPELINE
+    --   pulse rst MID-PIPELINE; the quiet window starts at the first
+    --   edge that samples rst_n_i = '0' and covers 2 * C_LATENCY clocks
+    --   after release, with dv_i held low
     rst_n_i <= '0';
-    for i in 1 to 5 loop wait until rising_edge(clk_i); end loop;
+    p_quiet_start;
+    for i in 1 to 5 loop p_quiet_edge; end loop;
     rst_n_i <= '1';
-
-    --   flush window: any stale s_dv pulses from Phase A or the
-    --   over-range vec will surface here. s_dv has no rst, so we drop
-    --   anything that comes out during the flush.
-    for i in 1 to 2 * C_LATENCY loop wait until rising_edge(clk_i); end loop;
+    for i in 1 to 2 * C_LATENCY loop p_quiet_edge; end loop;
+    p_quiet_check("Phase B (in-flight valid across rst)");
 
     --   drive the clean vector
     dividend_i <= f_normal(2.0);
@@ -237,6 +312,25 @@ begin
              & "quotient_o=" & to_hstring(quotient_o)
         severity warning;
     end if;
+
+    --   let the clean vector's dv_o pulse end
+    for i in 1 to C_LATENCY loop wait until rising_edge(clk_i); end loop;
+
+    -- ===================================================================
+    -- Phase C: a dv_i pulse sampled while rst_n_i = '0' is ignored.
+    -- ===================================================================
+    rst_n_i <= '0';
+    p_quiet_start;
+    for i in 1 to 2 loop p_quiet_edge; end loop;
+    dividend_i <= f_normal(2.0);
+    divisor_i  <= f_normal(1.0);
+    dv_i       <= '1';
+    p_quiet_edge;
+    dv_i       <= '0';
+    for i in 1 to 2 loop p_quiet_edge; end loop;
+    rst_n_i <= '1';
+    for i in 1 to 2 * C_LATENCY loop p_quiet_edge; end loop;
+    p_quiet_check("Phase C (dv_i during rst)");
 
     --   ===================================================================
     wait for 5 * g_clk_period;

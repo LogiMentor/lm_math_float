@@ -197,8 +197,15 @@ so a vector that fails both `dout` and `error_o` counts twice.
   was surfaced by extending `tb_lm_math_fpu_mult_cmplx`.
 * 17 exponent-range boundary vectors, built from raw exponent and
   mantissa fields so they scale with `g_data_exp` / `g_data_mant`.
-  They are valid for `g_data_exp >= 3` and `g_data_mant >= 2`, with
-  the bench default `g_round_mode = C_LM_ROUND_NEAREST`. At
+  The validity range that follows applies to the boundary phase only;
+  the normal, FTZ and rescue phases use real-valued stimuli chosen for
+  single precision and are not width-generic. The boundary phase is
+  verified in simulation for every `g_data_exp` from 3 to 30 (double precision
+  is 11), with `g_data_mant >= 2` (sampled from 2 to 52) and the bench
+  default `g_round_mode = C_LM_ROUND_NEAREST`. At `g_data_exp = 31`
+  the design does not elaborate: `2**g_din_exp` in
+  `lm_math_fpu_rounding` overflows the VHDL integer range, as would
+  `3 * C_BIAS` in `proc_final_car_eval`. At
   `g_data_exp = 2` the exponent field `C_BIAS - C_K_HI` is 0, so
   vectors 9–11 get a zero operand and fail their `error_o` checks. At
   `g_data_mant = 1` vector 5's product is exact and does not round up

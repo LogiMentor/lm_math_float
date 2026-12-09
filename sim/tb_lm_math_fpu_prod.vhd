@@ -172,13 +172,19 @@ architecture tb of tb_lm_math_fpu_prod is
   );
 
   --* Exponent-range boundary vectors, built from raw fields so they
-  --  scale with g_data_exp / g_data_mant. They are valid for
-  --  g_data_exp >= 3 and g_data_mant >= 2, with g_round_mode =
-  --  C_LM_ROUND_NEAREST (the bench default):
-  --  - g_data_exp >= 3 keeps every normal operand's exponent field in
-  --    the normal range. At g_data_exp = 2, C_BIAS - C_K_HI = 0, so
-  --    vectors 9..11 get a zero operand (their error_o checks fail)
-  --    and vector 13 a subnormal one.
+  --  scale with g_data_exp / g_data_mant. The validity range below
+  --  applies to the boundary phase only: the normal, FTZ and rescue
+  --  phases use real-valued stimuli chosen for single precision and
+  --  are not width-generic. The boundary phase is verified in
+  --  simulation for every g_data_exp from 3 to 30 (double precision
+  --  is 11), with g_data_mant >= 2 (sampled from 2 to 52) and
+  --  g_round_mode = C_LM_ROUND_NEAREST (the bench default):
+  --  - At g_data_exp = 2, C_BIAS - C_K_HI = 0, so vectors 9..11 get a
+  --    zero operand (their error_o checks fail) and vector 13 a
+  --    subnormal one.
+  --  - At g_data_exp = 31 the design does not elaborate: 2**g_din_exp
+  --    in lm_math_fpu_rounding overflows the VHDL integer range, as
+  --    would 3 * C_BIAS in proc_final_car_eval.
   --  - g_data_mant >= 2 makes vector 5 round up to infinity. At
   --    g_data_mant = 1 its product, 1.5 * 2^C_BIAS, is exact (and the
   --    DUT itself fails a bound check in simulation).

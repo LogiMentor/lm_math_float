@@ -606,10 +606,12 @@ intentional limits of the current sim plan.
   no reset port, so this remains untested for those modules.
 * The `lm_math_fpu_div` valid pipeline (`s_dv`) is initialized and
   cleared by `rst_n_i`; `tb_lm_math_fpu_div_rst` checks that `dv_o`
-  stays `'0'` through start-up and across reset. Data-path shift
-  registers throughout the library do NOT have rst; their contents
-  are only consumed when the valid pipeline flags them. Adding
-  data-path rst is a scope decision, not currently planned.
+  stays `'0'` through start-up and across reset. The divider's
+  data-path registers that `rst_n_i` does not clear are qualified by
+  its external `dv_o`: `quotient_o` and `error_o` are meaningful only
+  while `dv_o = '1'`. Data-path shift registers elsewhere in the
+  library do NOT have rst either. Adding data-path rst is a scope
+  decision, not currently planned.
 * Denormal arithmetic in `sum` is now covered (6 vectors crossing
   every branch of the subnormal code path). `prod` and `div`
   remain untested for denormal inputs; their behavior is undefined

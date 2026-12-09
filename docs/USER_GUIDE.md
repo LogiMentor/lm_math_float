@@ -74,7 +74,7 @@ Subnormal handling is module-specific:
 | `lm_math_fpu_sum` | Handles subnormal arithmetic in the data path. |
 | `lm_math_fpu_div2` | Handles denormal input to denormal output for covered cases. |
 | `lm_math_fpu_div` | Includes tested denormal and boundary division cases. |
-| `lm_math_fpu_prod` | Flushes subnormal-magnitude products to signed zero, while selected subnormal-input normal-result cases are supported. |
+| `lm_math_fpu_prod` | Flushes products below the smallest normal to signed zero, deciding tininess before rounding, while selected subnormal-input normal-result cases are supported. |
 | `lm_math_fpu_sqrt` | Positive denormal input returns `+0` and flags `error_o`. |
 | converters and composite modules | Behavior is documented in the module and testbench headers. |
 

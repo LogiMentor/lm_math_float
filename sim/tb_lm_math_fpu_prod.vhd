@@ -36,7 +36,27 @@
 --                  output was half the IEEE value. Covers
 --                  A-subnormal, A-subnormal with
 --                  sign='1' (sign propagation), and B-subnormal
---                  (symmetric path through proc_car_sum).
+--                  (symmetric path through proc_car_sum);
+--                * 17 exponent-range boundary vectors, dout compared
+--                  bit-exact and error_o = "0000000" (overflow and
+--                  flush are both silent). The +-1 ULP compare cannot
+--                  be used here: +inf is one bit-pattern step from the
+--                  largest finite value. 9 vectors cover the top of
+--                  the range: results in the largest finite binade
+--                  (positive and negative, the largest finite value,
+--                  a round-to-nearest result just below it), a product
+--                  that rounds up to infinity, and true overflows at
+--                  and just above 2^(C_BIAS + 1), one of them with a
+--                  non-zero fraction so that a result not forced to
+--                  infinity shows up as a NaN pattern. 8 vectors cover the
+--                  flush boundary: products whose biased exponent
+--                  before rounding is 0 (both signs, the
+--                  subnormal-operand path, and a product that would
+--                  round up to the smallest normal) must flush to
+--                  signed zero because tininess is decided before
+--                  rounding, and products of exactly the smallest
+--                  normal (normal and subnormal operands) and 1.5
+--                  times it must stay normal.
 --
 --              error_o layout (per lm_math_fpu_prod):
 --                bit 0 : A or B is NaN
@@ -79,6 +99,8 @@ architecture tb of tb_lm_math_fpu_prod is
   constant C_N_SPEC  : natural := 9;
   constant C_N_FTZ   : natural := 6;
   constant C_N_RESC  : natural := 3;
+  constant C_N_BND   : natural := 17;
+  constant C_BIAS    : natural := 2**(g_data_exp - 1) - 1;
 
   type t_real_array is array (0 to C_N_NORM - 1) of real;
   constant C_A : t_real_array := (
@@ -147,6 +169,126 @@ architecture tb of tb_lm_math_fpu_prod is
      1.0e+30,
      1.0e+30,
      1.0e-40
+  );
+
+  --* Exponent-range boundary vectors, built from raw fields so they
+  --  scale with g_data_exp / g_data_mant. The validity range below
+  --  applies to the boundary phase only: the normal, FTZ and rescue
+  --  phases use real-valued stimuli chosen for single precision and
+  --  are not width-generic. The boundary phase is verified in
+  --  simulation for every g_data_exp from 3 to 30 (double precision
+  --  is 11), with g_data_mant >= 2 (sampled from 2 to 52) and
+  --  g_round_mode = C_LM_ROUND_NEAREST (the bench default):
+  --  - At g_data_exp = 2, C_BIAS - C_K_HI = 0, so vectors 9..11 get a
+  --    zero operand (their error_o checks fail) and vector 13 a
+  --    subnormal one.
+  --  - At g_data_exp = 31 the design does not elaborate: 2**g_din_exp
+  --    in lm_math_fpu_rounding overflows the VHDL integer range, as
+  --    would 3 * C_BIAS in proc_final_car_eval.
+  --  - g_data_mant >= 2 makes vector 5 round up to infinity. At
+  --    g_data_mant = 1 its product, 1.5 * 2^C_BIAS, is exact (and the
+  --    DUT itself fails a bound check in simulation).
+  --  - Vector 5 also assumes round to nearest: under
+  --    C_LM_ROUND_NEGINF or C_LM_ROUND_ZERO it stays finite.
+  --  The single-precision bit patterns are given next to each vector.
+  subtype t_mant is unsigned(g_data_mant - 1 downto 0);
+  constant C_M_ZERO    : t_mant := (others => '0');
+  constant C_M_ONE     : t_mant := to_unsigned(1, g_data_mant);
+  constant C_M_MSB     : t_mant := shift_left(C_M_ONE, g_data_mant - 1);
+  constant C_M_ONES    : t_mant := (others => '1');
+  constant C_M_ONES_M1 : t_mant := C_M_ONES - 1;
+  --  C_BIAS is odd, so the unbiased exponents K_HI + K_LO = C_BIAS and
+  --  2 * K_LO = C_BIAS - 1 (single precision: 64 and 63).
+  constant C_K_HI      : natural := (C_BIAS + 1) / 2;
+  constant C_K_LO      : natural := C_BIAS - C_K_HI;
+  constant C_CAR_MAX   : natural := 2 * C_BIAS;  -- largest finite biased exp
+  constant C_CAR_INF   : natural := 2 * C_BIAS + 1;
+
+  function f_fp(sign : std_logic; car : natural; mant : t_mant)
+    return std_logic_vector is
+  begin
+    return sign & std_logic_vector(to_unsigned(car, g_data_exp))
+           & std_logic_vector(mant);
+  end function;
+
+  type t_slv_bnd is array (0 to C_N_BND - 1)
+    of std_logic_vector(g_data_exp + g_data_mant downto 0);
+
+  --  Vectors 0..8: top of the range. s_car is the biased result
+  --  exponent plus C_BIAS before rounding; the largest finite binade is
+  --  s_car = 3 * C_BIAS. Vectors 6..8 overflow with s_car =
+  --  3 * C_BIAS + 1; vector 8 keeps a non-zero fraction, so a result
+  --  that is not forced to infinity shows up as a NaN pattern.
+  --  Vectors 9..16: flush boundary. The biased exponent before
+  --  rounding is 0 for vectors 9..13 (tiny before rounding, so the
+  --  result flushes to signed zero) and 1 for vectors 14..16 (the
+  --  result stays normal).
+  constant C_BND_A : t_slv_bnd := (
+    f_fp('0', C_BIAS + C_K_HI, C_M_ZERO),     --  0: 5F800000 2^64
+    f_fp('0', C_BIAS + C_K_LO, C_M_MSB),      --  1: 5F400000 1.5 * 2^63
+    f_fp('0', C_BIAS + C_K_LO, C_M_ONES),     --  2: 5F7FFFFF
+    f_fp('1', C_BIAS + C_K_HI, C_M_ZERO),     --  3: DF800000 -2^64
+    f_fp('0', C_CAR_MAX,       C_M_ONES),     --  4: 7F7FFFFF max finite
+    f_fp('0', C_BIAS + C_K_LO, C_M_ONES_M1),  --  5: 5F7FFFFE
+    f_fp('0', C_BIAS + C_K_HI, C_M_ZERO),     --  6: 5F800000
+    f_fp('0', C_BIAS + C_K_LO, C_M_ONES),     --  7: 5F7FFFFF
+    f_fp('0', C_BIAS + C_K_HI, C_M_MSB),      --  8: 5FC00000 1.5 * 2^64
+    f_fp('0', C_BIAS - C_K_LO, C_M_MSB),      --  9: 20400000 1.5 * 2^-63
+    f_fp('1', C_BIAS - C_K_LO, C_M_MSB),      -- 10: A0400000
+    f_fp('0', C_BIAS - C_K_LO, C_M_ONES),     -- 11: 207FFFFF
+    f_fp('0', 0,               C_M_MSB),      -- 12: 00400000 subnormal
+    f_fp('0', C_BIAS - C_K_LO, C_M_ONES_M1),  -- 13: 207FFFFE
+    f_fp('0', C_BIAS - C_K_LO, C_M_ZERO),     -- 14: 20000000 2^-63
+    f_fp('0', C_BIAS - C_K_LO, C_M_MSB),      -- 15: 20400000
+    f_fp('0', 0,               C_M_MSB)       -- 16: 00400000 subnormal
+  );
+  constant C_BND_B : t_slv_bnd := (
+    f_fp('0', C_BIAS + C_K_LO, C_M_ZERO),     --  0: 5F000000 2^63
+    f_fp('0', C_BIAS + C_K_HI, C_M_ZERO),     --  1: 5F800000
+    f_fp('0', C_BIAS + C_K_LO, C_M_ONES),     --  2: 5F7FFFFF
+    f_fp('0', C_BIAS + C_K_LO, C_M_ZERO),     --  3: 5F000000
+    f_fp('0', C_BIAS,          C_M_ZERO),     --  4: 3F800000 1.0
+    f_fp('0', C_BIAS + C_K_HI, C_M_ONE),      --  5: 5F800001
+    f_fp('0', C_BIAS + C_K_HI, C_M_ZERO),     --  6: 5F800000
+    f_fp('0', C_BIAS + C_K_HI, C_M_ONE),      --  7: 5F800001
+    f_fp('0', C_BIAS + C_K_HI, C_M_ZERO),     --  8: 5F800000
+    --  Vectors 9..11 and 13: exponent field C_BIAS - C_K_HI =
+    --  2^(g_data_exp - 2) - 1, normal only for g_data_exp >= 3. At
+    --  g_data_exp = 2 it is 0: a zero operand for 9..11, a subnormal
+    --  one for 13.
+    f_fp('0', C_BIAS - C_K_HI, C_M_ZERO),     --  9: 1F800000 2^-64
+    f_fp('0', C_BIAS - C_K_HI, C_M_ZERO),     -- 10: 1F800000
+    f_fp('0', C_BIAS - C_K_HI, C_M_ZERO),     -- 11: 1F800000
+    f_fp('0', C_BIAS,          C_M_MSB),      -- 12: 3FC00000 1.5
+    f_fp('0', C_BIAS - C_K_HI, C_M_ONE),      -- 13: 1F800001
+    f_fp('0', C_BIAS - C_K_LO, C_M_ZERO),     -- 14: 20000000
+    f_fp('0', C_BIAS - C_K_LO, C_M_ZERO),     -- 15: 20000000
+    f_fp('0', C_BIAS + 1,      C_M_ZERO)      -- 16: 40000000 2.0
+  );
+  constant C_BND_EXP : t_slv_bnd := (
+    f_fp('0', C_CAR_MAX, C_M_ZERO),     --  0: 7F000000 2^127
+    f_fp('0', C_CAR_MAX, C_M_MSB),      --  1: 7F400000 1.5 * 2^127
+    f_fp('0', C_CAR_MAX, C_M_ONES_M1),  --  2: 7F7FFFFE (2 - 2^-22 + 2^-47) * 2^127,
+                                        --     round to nearest
+    f_fp('1', C_CAR_MAX, C_M_ZERO),     --  3: FF000000 -2^127
+    f_fp('0', C_CAR_MAX, C_M_ONES),     --  4: 7F7FFFFF max finite
+    f_fp('0', C_CAR_INF, C_M_ZERO),     --  5: 7F800000 (2 - 2^-45) * 2^127
+                                        --     rounds up to +inf
+    f_fp('0', C_CAR_INF, C_M_ZERO),     --  6: 7F800000 2^128 overflows
+    f_fp('0', C_CAR_INF, C_M_ZERO),     --  7: 7F800000 just above 2^128
+    f_fp('0', C_CAR_INF, C_M_ZERO),     --  8: 7F800000 1.5 * 2^128 overflows
+                                        --     with a non-zero fraction
+    f_fp('0', 0,         C_M_ZERO),     --  9: 00000000 1.5 * 2^-127 flushed
+    f_fp('1', 0,         C_M_ZERO),     -- 10: 80000000 sign kept
+    f_fp('0', 0,         C_M_ZERO),     -- 11: 00000000 (2 - 2^-23) * 2^-127
+    f_fp('0', 0,         C_M_ZERO),     -- 12: 00000000 subnormal operand path
+    f_fp('0', 0,         C_M_ZERO),     -- 13: 00000000 (2 - 2^-45) * 2^-127:
+                                        --     tiny before rounding, although
+                                        --     rounding would reach 2^-126
+    f_fp('0', 1,         C_M_ZERO),     -- 14: 00800000 2^-126 stays normal
+    f_fp('0', 1,         C_M_MSB),      -- 15: 00C00000 1.5 * 2^-126
+    f_fp('0', 1,         C_M_ZERO)      -- 16: 00800000 2^-126 from a
+                                        --     subnormal operand
   );
 
   --* Special bit-pattern builders
@@ -235,8 +377,6 @@ architecture tb of tb_lm_math_fpu_prod is
   signal dv_o             : std_logic;
   signal error_o          : std_logic_vector(6 downto 0);
 
-  signal s_n_errors : natural := 0;
-  signal s_n_checks : natural := 0;
   signal sim_end    : boolean := false;
 
   function f_within_1ulp(a, b : std_logic_vector) return boolean is
@@ -319,6 +459,12 @@ begin
       multiplicand_b_i <= f_normal(C_BR(i));
       wait until rising_edge(clk_i);
     end loop;
+    --   boundary phase
+    for i in 0 to C_N_BND - 1 loop
+      multiplicand_a_i <= C_BND_A(i);
+      multiplicand_b_i <= C_BND_B(i);
+      wait until rising_edge(clk_i);
+    end loop;
     dv_i <= '0';
     wait;
   end process;
@@ -327,6 +473,10 @@ begin
     variable v_a, v_b, v_ref : float(g_data_exp downto -g_data_mant);
     variable v_a_slv, v_b_slv : std_logic_vector(C_W - 1 downto 0);
     variable v_exp_err       : std_logic_vector(6 downto 0);
+    --   Counters are variables so that two mismatches on the same vector
+    --   (dout_o and error_o) are both counted.
+    variable v_n_errors      : natural := 0;
+    variable v_n_checks      : natural := 0;
   begin
     wait until dv_o = '1';
 
@@ -341,16 +491,16 @@ begin
       v_exp_err := f_expected_err(v_a_slv, v_b_slv);
       wait for 1 ps;
       if not f_within_1ulp(dout_o, to_slv(v_ref)) then
-        s_n_errors <= s_n_errors + 1;
+        v_n_errors := v_n_errors + 1;
         report "prod dout mismatch on normal vec " & integer'image(i)
           severity warning;
       end if;
       if error_o /= v_exp_err then
-        s_n_errors <= s_n_errors + 1;
+        v_n_errors := v_n_errors + 1;
         report "prod error_o mismatch on normal vec " & integer'image(i)
           severity warning;
       end if;
-      s_n_checks <= s_n_checks + 2;
+      v_n_checks := v_n_checks + 2;
       wait until rising_edge(clk_i);
     end loop;
 
@@ -360,38 +510,36 @@ begin
       v_exp_err := f_expected_err(C_SPEC_A(i), C_SPEC_B(i));
       wait for 1 ps;
       if error_o /= v_exp_err then
-        s_n_errors <= s_n_errors + 1;
+        v_n_errors := v_n_errors + 1;
         report "prod error_o mismatch on special vec " & integer'image(i)
           severity warning;
       end if;
-      s_n_checks <= s_n_checks + 1;
+      v_n_checks := v_n_checks + 1;
       wait until rising_edge(clk_i);
     end loop;
 
     --   FTZ phase: subnormal result -> dout must be +0 (exact) and
     --   error_o = "0000000" (the flush is silent).
     --
-    --   All four FTZ vectors below have both operands positive, so
+    --   All six FTZ vectors below have both operands positive, so
     --   the DUT's sign bit (s_sign_a XOR s_sign_b) is '0' and we can
-    --   compare against +0 exactly. If a future vector adds a
-    --   negative operand it will produce -0 (the FTZ clamps exp and
-    --   mantissa to 0 but preserves the sign), and this check must
-    --   relax to match the dout_o low (C_W-1) bits against zero.
+    --   compare against +0 exactly. Negative flushed products are
+    --   covered by the boundary phase, which compares against -0.
     for i in 0 to C_N_FTZ - 1 loop
       wait for 1 ps;
       if dout_o /= f_zero then
-        s_n_errors <= s_n_errors + 1;
+        v_n_errors := v_n_errors + 1;
         report "prod FTZ vec " & integer'image(i)
                & ": expected +0, got " & to_hstring(dout_o)
           severity warning;
       end if;
       if error_o /= "0000000" then
-        s_n_errors <= s_n_errors + 1;
+        v_n_errors := v_n_errors + 1;
         report "prod FTZ vec " & integer'image(i)
                & ": error_o /= 0, got " & to_string(error_o)
           severity warning;
       end if;
-      s_n_checks <= s_n_checks + 2;
+      v_n_checks := v_n_checks + 2;
       wait until rising_edge(clk_i);
     end loop;
 
@@ -404,28 +552,51 @@ begin
       v_ref := v_a * v_b;
       wait for 1 ps;
       if not f_within_1ulp(dout_o, to_slv(v_ref)) then
-        s_n_errors <= s_n_errors + 1;
+        v_n_errors := v_n_errors + 1;
         report "prod rescue vec " & integer'image(i)
                & ": dout=" & to_hstring(dout_o)
                & " ref="   & to_hstring(to_slv(v_ref))
           severity warning;
       end if;
       if error_o /= "0000000" then
-        s_n_errors <= s_n_errors + 1;
+        v_n_errors := v_n_errors + 1;
         report "prod rescue vec " & integer'image(i)
                & ": error_o /= 0, got " & to_string(error_o)
           severity warning;
       end if;
-      s_n_checks <= s_n_checks + 2;
+      v_n_checks := v_n_checks + 2;
+      wait until rising_edge(clk_i);
+    end loop;
+
+    --   boundary phase: bit-exact dout (see C_BND_EXP) and
+    --   error_o = "0000000" (overflow and flush are silent).
+    for i in 0 to C_N_BND - 1 loop
+      wait for 1 ps;
+      if dout_o /= C_BND_EXP(i) then
+        v_n_errors := v_n_errors + 1;
+        report "prod boundary vec " & integer'image(i)
+               & ": a=" & to_hstring(C_BND_A(i))
+               & " b=" & to_hstring(C_BND_B(i))
+               & " dout=" & to_hstring(dout_o)
+               & " expected=" & to_hstring(C_BND_EXP(i))
+          severity warning;
+      end if;
+      if error_o /= "0000000" then
+        v_n_errors := v_n_errors + 1;
+        report "prod boundary vec " & integer'image(i)
+               & ": error_o /= 0, got " & to_string(error_o)
+          severity warning;
+      end if;
+      v_n_checks := v_n_checks + 2;
       wait until rising_edge(clk_i);
     end loop;
 
     wait for 5 * g_clk_period;
-    assert s_n_errors = 0
-      report "TEST FAILED: " & integer'image(s_n_errors) & " / "
-             & integer'image(s_n_checks) & " mismatches"
+    assert v_n_errors = 0
+      report "TEST FAILED: " & integer'image(v_n_errors) & " / "
+             & integer'image(v_n_checks) & " mismatches"
       severity failure;
-    report "TEST PASSED: " & integer'image(s_n_checks) & " checks OK"
+    report "TEST PASSED: " & integer'image(v_n_checks) & " checks OK"
       severity note;
     sim_end <= true;
     wait;

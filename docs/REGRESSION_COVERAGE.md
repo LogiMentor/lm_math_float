@@ -14,7 +14,7 @@ class, not every possible input bit pattern.
 | `lm_math_int_div` | `tb_lm_math_int_div` | `lm_math_fpu_div` | Zero dividend, dividend less/equal/greater than divisor, non-power-of-two divisors, non-even chunking, chunk sizes 1 and 4. |
 | `lm_math_fpu_rounding` | `tb_lm_math_fpu_rounding` | sum/product/division paths | Four rounding modes, sign x guard matrix, mantissa overflow exponent bump, denormal becoming normal. |
 | `lm_math_fpu_sum` | `tb_lm_math_fpu_sum` | `lm_math_fpu_mult_cmplx` | Add/subtract, normal vectors, exact cancellation, alignment saturation, special-input error bits, denormal arithmetic, `dv_pre_o` invariant. |
-| `lm_math_fpu_prod` | `tb_lm_math_fpu_prod` | `lm_math_fpu_mult_cmplx` | Normal product, special-input error bits, FTZ products, subnormal-input normal-result rescue cases. |
+| `lm_math_fpu_prod` | `tb_lm_math_fpu_prod` | `lm_math_fpu_mult_cmplx` | Normal product, special-input error bits, FTZ products, subnormal-input normal-result rescue cases, bit-exact exponent-range boundaries (largest finite binade, overflow, FTZ boundary). |
 | `lm_math_fpu_div` | `tb_lm_math_fpu_div`, `tb_lm_math_fpu_div_rst` | none | Normal division, special-input error bits, divide-by-zero, over-range, denormal/boundary paths, valid-pipeline start-up and reset clearing, clean recovery after mid-stream reset. |
 | `lm_math_fpu_div2` | `tb_lm_math_fpu_div2` | none | Normal divide-by-two, exponent boundaries, denormal-magnitude cases, negative denormal sign propagation, raw negative zero pattern. |
 | `lm_math_fpu_sqrt` | `tb_lm_math_fpu_sqrt`, `tb_lm_math_fpu_sqrt_rst` | none | Normal square root, back-to-back operation, zero/infinity/NaN/negative/denormal special cases, mid-stream reset recovery. |

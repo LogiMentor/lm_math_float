@@ -196,8 +196,15 @@ so a vector that fails both `dout` and `error_o` counts twice.
   value 1. This phase was added during the 2.0.2 PR after the bug
   was surfaced by extending `tb_lm_math_fpu_mult_cmplx`.
 * 17 exponent-range boundary vectors, built from raw exponent and
-  mantissa fields so they stay exact for any `g_data_exp` /
-  `g_data_mant`. `dout` is compared bit-exact (the ±1 ULP compare
+  mantissa fields so they scale with `g_data_exp` / `g_data_mant`.
+  They are valid for `g_data_exp >= 3` and `g_data_mant >= 2`, with
+  the bench default `g_round_mode = C_LM_ROUND_NEAREST`. At
+  `g_data_exp = 2` the exponent field `C_BIAS - C_K_HI` is 0, so
+  vectors 9–11 get a zero operand and fail their `error_o` checks. At
+  `g_data_mant = 1` vector 5's product is exact and does not round up
+  to infinity; the DUT itself also fails a bound check in simulation.
+  Under `C_LM_ROUND_NEGINF` or `C_LM_ROUND_ZERO` vector 5 stays finite.
+  `dout` is compared bit-exact (the ±1 ULP compare
   would accept `+inf` for the largest finite value, which is one
   bit-pattern step away) and `error_o` must be `"0000000"`.
   - vec 0–8, top of the range: `2^127`, `1.5·2^127`, a

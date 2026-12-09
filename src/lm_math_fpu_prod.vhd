@@ -47,11 +47,13 @@
 --
 --   Overflow:
 --     Products in the largest finite binade (biased exponent
---     2 * C_BIAS before rounding) are finite. A product of
---     2^(C_BIAS + 1) or more before rounding, or one that rounding
---     carries up to it, becomes +-inf (all-ones exponent, zero
---     mantissa) in every rounding mode. error_o is NOT set for
---     overflow.
+--     2 * C_BIAS before rounding) reach the rounder like any other
+--     normal product. The rounder may still round them up to +-inf
+--     when the rounded mantissa carries out of the binade. A product
+--     of 2^(C_BIAS + 1) or more before rounding overflows in
+--     proc_final_car_eval: the exponent is set to all ones and the
+--     mantissa is cleared, so the output is +-inf in every rounding
+--     mode. error_o is NOT set for overflow.
 --
 --   Reset semantics:
 --     This module has no rst_n_i port. The data path is purely
@@ -422,12 +424,15 @@ begin
 
   -- Final exponent saturation. s_car is the biased result exponent plus
   -- C_BIAS, before rounding, so the normal range of biased exponents
-  -- 1 .. 2 * C_BIAS is C_BIAS < s_car <= 3 * C_BIAS. Below it the
-  -- product is tiny before rounding and is flushed to signed zero;
-  -- above it the product overflows to +-inf. Both conditions are
-  -- absorbed into s_car_d and s_mant_d directly (0 for underflow, all-1
-  -- for overflow); the legacy module also derived dedicated underflow /
-  -- overflow flags here but never exposed them. They are not regenerated.
+  -- 1 .. 2 * C_BIAS is C_BIAS < s_car <= 3 * C_BIAS. Products in that
+  -- range, including the largest finite binade (s_car = 3 * C_BIAS),
+  -- reach the rounder, which may still round them up to +-inf. Below
+  -- it the product is tiny before rounding and is flushed to signed
+  -- zero: exponent and mantissa are cleared. Above it the product
+  -- overflows before rounding: the exponent is set to all ones and the
+  -- mantissa is cleared, giving +-inf. The legacy module also derived
+  -- dedicated underflow / overflow flags here but never exposed them.
+  -- They are not regenerated.
   proc_final_car_eval : process(clk_i)
   begin
     if rising_edge(clk_i) then

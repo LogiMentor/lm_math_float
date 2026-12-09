@@ -29,9 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `lm_math_fpu_prod`: products in the largest finite binade
-  (`[2^127, 2^128)` in single precision) are now finite. They used to come
-  out as `+-inf` with `error_o` clear. Products of `2^128` or more before
-  rounding, or that rounding carries up to it, still give `+-inf`. Resolves
+  (`[2^127, 2^128)` in single precision) now reach the rounder. They used to
+  be forced to `+-inf`, with `error_o` clear. The rounder may still round
+  such a product up to `+-inf`, for example a product just below `2^128`
+  under round to nearest. Products of `2^128` or more before rounding still
+  give `+-inf`. Resolves
   "lm_math_fpu_prod: products in [2^127, 2^128) overflow to infinity".
 - `lm_math_fpu_prod`: a product whose biased exponent before rounding is 0
   (`[2^-127, 2^-126)` in single precision) is now flushed to signed zero,

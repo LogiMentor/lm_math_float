@@ -172,8 +172,19 @@ architecture tb of tb_lm_math_fpu_prod is
   );
 
   --* Exponent-range boundary vectors, built from raw fields so they
-  --  stay exact for any g_data_exp / g_data_mant. The single-precision
-  --  bit patterns are given next to each vector.
+  --  scale with g_data_exp / g_data_mant. They are valid for
+  --  g_data_exp >= 3 and g_data_mant >= 2, with g_round_mode =
+  --  C_LM_ROUND_NEAREST (the bench default):
+  --  - g_data_exp >= 3 keeps every normal operand's exponent field in
+  --    the normal range. At g_data_exp = 2, C_BIAS - C_K_HI = 0, so
+  --    vectors 9..11 get a zero operand (their error_o checks fail)
+  --    and vector 13 a subnormal one.
+  --  - g_data_mant >= 2 makes vector 5 round up to infinity. At
+  --    g_data_mant = 1 its product, 1.5 * 2^C_BIAS, is exact (and the
+  --    DUT itself fails a bound check in simulation).
+  --  - Vector 5 also assumes round to nearest: under
+  --    C_LM_ROUND_NEGINF or C_LM_ROUND_ZERO it stays finite.
+  --  The single-precision bit patterns are given next to each vector.
   subtype t_mant is unsigned(g_data_mant - 1 downto 0);
   constant C_M_ZERO    : t_mant := (others => '0');
   constant C_M_ONE     : t_mant := to_unsigned(1, g_data_mant);
@@ -235,6 +246,10 @@ architecture tb of tb_lm_math_fpu_prod is
     f_fp('0', C_BIAS + C_K_HI, C_M_ZERO),     --  6: 5F800000
     f_fp('0', C_BIAS + C_K_HI, C_M_ONE),      --  7: 5F800001
     f_fp('0', C_BIAS + C_K_HI, C_M_ZERO),     --  8: 5F800000
+    --  Vectors 9..11 and 13: exponent field C_BIAS - C_K_HI =
+    --  2^(g_data_exp - 2) - 1, normal only for g_data_exp >= 3. At
+    --  g_data_exp = 2 it is 0: a zero operand for 9..11, a subnormal
+    --  one for 13.
     f_fp('0', C_BIAS - C_K_HI, C_M_ZERO),     --  9: 1F800000 2^-64
     f_fp('0', C_BIAS - C_K_HI, C_M_ZERO),     -- 10: 1F800000
     f_fp('0', C_BIAS - C_K_HI, C_M_ZERO),     -- 11: 1F800000

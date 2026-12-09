@@ -30,7 +30,7 @@ Each TB also has its own `run_tb_<name>.do` for focused debug.
 | `tb_lm_math_fi_mult`        | PASS | 14 | 2 (full + truncated) | Direct unsigned multiplier regression: zero/one/max/asymmetric operands, full product, right-aligned truncation, `g_pipe_stages=0` and `g_pipe_stages=2` |
 | `tb_lm_math_int_div`        | PASS | 18 | 2 (chunk 1 + chunk 4) | Direct integer-divider regression: zero dividend, `<`, `=`, and `>` divisor ratios under the FPU in-contract ratio range, non-power-of-two divisors, non-even chunking |
 | `tb_lm_math_fpu_sum`        | PASS | 120 | 2 (add + sub) | 18 normals × 4 (incl. add-side exact cancellation 1.0 + -1.0 and alignment-shift saturation 1e+30 + 1e-30), 10 special × 2 (every `error_o` bit on both signs: -inf-A on bit 2, -NaN-A on bit 0, -NaN-B on bit 1, -inf-B on bit 3 — all sign='1' — plus +inf + -inf where both inf flags fire), 7 denormal-arithmetic × 4 (incl. negative-denormal sign propagation), `dv_pre_o`→`dv_o` invariant |
-| `tb_lm_math_fpu_prod`       | PASS | 59 | 1 | 16 normals + 9 special (NaN/inf/0×inf) + 6 FTZ (subnormal product → ±0, incl. the denormal×normal cases that pin the 2.0.1 s_delta-alignment fix) + 3 subnormal-input rescue (subnormal×normal → normal-magnitude product, pin the 2.0.2 effective-biased-exp fix), 7-bit `error_o` decoder |
+| `tb_lm_math_fpu_prod`       | PASS | 93 | 1 | 16 normals + 9 special (NaN/inf/0×inf) + 6 FTZ (subnormal product → ±0, incl. the denormal×normal cases that pin the 2.0.1 s_delta-alignment fix) + 3 subnormal-input rescue (subnormal×normal → normal-magnitude product, pin the 2.0.2 effective-biased-exp fix) + 17 exponent-range boundary, bit-exact (largest finite binade, rounding up to ±inf, true overflow, FTZ at pre-round biased exponent 0 incl. tininess before rounding, smallest normal kept), 7-bit `error_o` decoder |
 | `tb_lm_math_fpu_div`        | PASS | 63 | 1 | 16 normals + 15 special (÷0, inf/0, NaN, over-range, all error_o bits 0/1/2/4/5 on both signs) + 9 denormal/boundary (denormal÷normal, normal÷denormal, denormal÷denormal, subnormal-magnitude result via proc_final's else branch on both signs, overflow→+inf, negative variants) |
 | `tb_lm_math_fpu_div_rst`    | PASS |  8 | 1 | start-up: `dv_o = '0'` from time 0 with no reset (valid stages up to the `dv_o` tap); mid-stream rst pulse: sanity over-range + no `dv_o` from the in-flight vector across rst + clean recovery (clean vec after rst: `dv_o`, `error_o = "0000000"`, quotient); `dv_i` pulse during rst is ignored |
 | `tb_lm_math_fpu_div2`       | PASS | 20 | 1 | 12 normals (incl. exact smallest-normal 2^-126 on the car=1 path) + 4 exponent-boundary + 3 denormal-magnitude (pin the proc_mant_result denormal fix; one negative variant locks down sign propagation on car=0) + 1 raw -0.0 bit pattern (sign preservation on zero) |
@@ -42,7 +42,7 @@ Each TB also has its own `run_tb_<name>.do` for focused debug.
 | `tb_lm_math_fpu_to_fpu`     | PASS | 38 | 2 (l2s + s2l) | 10 l2s normals + 3 boundary + 6 s2l-denormal × 2 + 3 special, 10 s2l normals + 6 s2l-denormal (single denormal → double normal, exercises gen_small_to_large's shift-and-rebias + ±0 zero-detect leg) |
 | `tb_lm_math_fpu_rounding`   | PASS | 56 | 4 (one per mode) | 14 vectors × 4 modes (ZERO / NEAREST / INF / NEGINF). Full (sign × guard) matrix on the normal path, mantissa-overflow exponent bump on both signs, denormal-becoming-normal on guard=11 and guard=10 for both signs |
 | `tb_lm_math_latency`        | PASS | 26 | 26 | Latency of every core measured from the RTL and compared with the `lm_math_float_pkg` latency functions: sum ×2, prod ×4 (`g_pipe_stages` 2/3/5/8), div ×5 (incl. `g_chunk_size` 1 and > `g_data_mant`), div2, mult_cmplx ×4 (both architectures), fix_to_fpu ×2, to_fix ×3 (every branch), to_fpu ×2 (both branches), rounding, plus sqrt normal/special against the README values |
-| **Total**                   | **PASS** | **722** | — | — |
+| **Total**                   | **PASS** | **756** | — | — |
 
 ## How to read the table
 
@@ -155,7 +155,8 @@ A continuous-time `proc_dv_pre_invariant` verifies the
 is separated from the main one to avoid the VHDL multi-driver issue.
 
 ### `tb_lm_math_fpu_prod`
-Single DUT. Four phases:
+Single DUT. Five phases. The checker counts mismatches in variables,
+so a vector that fails both `dout` and `error_o` counts twice.
 
 * 16 normals (full mantissa range), ±1 ULP vs. `ieee.float_pkg "*"`,
   per-vector `error_o` decode via the `f_expected_err` helper that
@@ -169,8 +170,8 @@ Single DUT. Four phases:
   computed) clamps the exponent and mantissa to 0 and the sign bit
   (`s_sign_a XOR s_sign_b`) passes through, so the output is `±0`
   with `error_o = "0000000"`. The six vectors all have positive
-  operands so we compare against `+0` exactly; a TB note documents
-  the sign-preservation contract for any future negative case.
+  operands so we compare against `+0` exactly; negative flushed
+  products are covered by the boundary phase.
   Vectors 0–1 (denormal × normal and normal × denormal) are
   placed FIRST in the FTZ phase on purpose: the phase runs
   immediately after `NaN×NaN` (the last special vector), so vec 0
@@ -194,6 +195,28 @@ Single DUT. Four phases:
   `s_car_sum` instead of being promoted to the IEEE-effective
   value 1. This phase was added during the 2.0.2 PR after the bug
   was surfaced by extending `tb_lm_math_fpu_mult_cmplx`.
+* 17 exponent-range boundary vectors, built from raw exponent and
+  mantissa fields so they stay exact for any `g_data_exp` /
+  `g_data_mant`. `dout` is compared bit-exact (the ±1 ULP compare
+  would accept `+inf` for the largest finite value, which is one
+  bit-pattern step away) and `error_o` must be `"0000000"`.
+  - vec 0–8, top of the range: `2^127`, `1.5·2^127`, a
+    round-to-nearest result just below the largest finite value,
+    `-2^127`, the largest finite value × 1.0 (all finite), a product
+    that rounds up to `+inf`, and true overflows at `2^128`, just
+    above it, and at `1.5·2^128` (non-zero fraction, so a result
+    that is not forced to infinity would show up as a NaN pattern).
+  - vec 9–13, flush: products whose biased exponent before rounding
+    is 0 flush to signed zero (`±1.5·2^-127`, `(2-2^-23)·2^-127`,
+    the subnormal-operand path, and `(2-2^-45)·2^-127`, which
+    rounding would carry up to `2^-126`: tininess is decided before
+    rounding).
+  - vec 14–16, kept normal: `2^-126` from normal and from subnormal
+    operands, and `1.5·2^-126`.
+  Resolves "lm_math_fpu_prod: products in [2^127, 2^128) overflow to
+  infinity" (vec 0–4 returned `±inf`) and "lm_math_fpu_prod: FTZ
+  misses results with pre-round biased exponent 0" (vec 9–13 were
+  not flushed).
 
 ### `tb_lm_math_fpu_div`
 Three phases on a single DUT:
@@ -369,7 +392,9 @@ inputs. Three phases on each DUT:
 
   The reference for each in-range vector is built by applying
   `lm_math_fpu_prod`'s FTZ rule at each `lm_math_fpu_prod`
-  instance output, then doing the downstream sums via
+  instance output (flush when the exact product is below the
+  smallest normal, decided on the product rounded toward zero, i.e.
+  tininess before rounding), then doing the downstream sums via
   `float_pkg`. The set of internal products differs per
   architecture, so the TB uses two separate reference paths:
 

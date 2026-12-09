@@ -28,6 +28,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `lm_math_fpu_prod`: products in the largest finite binade
+  (`[2^127, 2^128)` in single precision) are now finite. They used to come
+  out as `+-inf` with `error_o` clear. Products of `2^128` or more before
+  rounding, or that rounding carries up to it, still give `+-inf`. Resolves
+  "lm_math_fpu_prod: products in [2^127, 2^128) overflow to infinity".
+- `lm_math_fpu_prod`: a product whose biased exponent before rounding is 0
+  (`[2^-127, 2^-126)` in single precision) is now flushed to signed zero,
+  as documented. It used to be emitted as a subnormal bit pattern with a
+  wrong value. Tininess is decided before rounding, so a product just below
+  the smallest normal is flushed even when rounding would carry it up to
+  the smallest normal; the module header now states this rule. Resolves
+  "lm_math_fpu_prod: FTZ misses results with pre-round biased exponent 0".
+  `tb_lm_math_fpu_prod` gains 17 bit-exact boundary vectors (34 checks);
+  10 of them fail on the previous RTL. `tb_lm_math_fpu_mult_cmplx` now
+  models the internal products' flush with the same before-rounding rule.
+  The suite is now 16 testbenches with 756 checks.
 - `lm_math_fpu_div`: the valid pipeline is now initialized to `'0'` and
   cleared by `rst_n_i`. `dv_o` is `'0'` from start-up without a reset, an
   operation in flight when reset is asserted no longer produces `dv_o`, and

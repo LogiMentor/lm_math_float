@@ -32,14 +32,26 @@
 --       This matches the IEEE result for 0 * finite.
 --
 --   Subnormal handling (flush-to-zero):
---     proc_final_car_eval saturates s_car_d to 0 when the unbiased
---     result exponent goes negative (s_car < C_BIAS). The mantissa
---     is also forced to 0, but the sign bit (s_sign_a XOR s_sign_b)
---     passes through proc_dly and the rounder unchanged, so a
---     subnormal product retains its computed sign: a negative
---     subnormal becomes -0, a positive one becomes +0. error_o is
---     NOT set for this case. This is a deliberate FTZ
---     implementation, not IEEE-conformant denormal support.
+--     proc_final_car_eval flushes the product when its biased
+--     exponent before rounding is 0 or less (s_car <= C_BIAS), i.e.
+--     when the exact product is below the smallest normal. Tininess
+--     is decided before rounding: a product just below the smallest
+--     normal is flushed even when rounding would carry it up to the
+--     smallest normal. s_car_d and the mantissa are forced to 0, but
+--     the sign bit (s_sign_a XOR s_sign_b) passes through proc_dly
+--     and the rounder unchanged, so a flushed product retains its
+--     computed sign: a negative one becomes -0, a positive one
+--     becomes +0. error_o is NOT set for this case. This is a
+--     deliberate FTZ implementation, not IEEE-conformant denormal
+--     support.
+--
+--   Overflow:
+--     Products in the largest finite binade (biased exponent
+--     2 * C_BIAS before rounding) are finite. A product of
+--     2^(C_BIAS + 1) or more before rounding, or one that rounding
+--     carries up to it, becomes +-inf (all-ones exponent, zero
+--     mantissa) in every rounding mode. error_o is NOT set for
+--     overflow.
 --
 --   Reset semantics:
 --     This module has no rst_n_i port. The data path is purely
@@ -408,7 +420,11 @@ begin
     end if;
   end process proc_car_mant_eval;
 
-  -- Final exponent saturation. The underflow / overflow conditions are
+  -- Final exponent saturation. s_car is the biased result exponent plus
+  -- C_BIAS, before rounding, so the normal range of biased exponents
+  -- 1 .. 2 * C_BIAS is C_BIAS < s_car <= 3 * C_BIAS. Below it the
+  -- product is tiny before rounding and is flushed to signed zero;
+  -- above it the product overflows to +-inf. Both conditions are
   -- absorbed into s_car_d and s_mant_d directly (0 for underflow, all-1
   -- for overflow); the legacy module also derived dedicated underflow /
   -- overflow flags here but never exposed them. They are not regenerated.
@@ -418,10 +434,10 @@ begin
       if unsigned(s_mult_out_d) = 0 then
         s_car_d  <= (others => '0');
         s_mant_d <= s_mant;
-      elsif (s_car >= C_BIAS) and (s_car < 3 * C_BIAS) then
+      elsif (s_car > C_BIAS) and (s_car <= 3 * C_BIAS) then
         s_car_d  <= s_car - C_BIAS;
         s_mant_d <= s_mant;
-      elsif s_car < C_BIAS then
+      elsif s_car <= C_BIAS then
         s_car_d  <= (others => '0');
         s_mant_d <= (others => '0');
       else

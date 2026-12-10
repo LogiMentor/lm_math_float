@@ -561,8 +561,9 @@ reference here.
 * 5 largest-finite-exponent cases: max finite exact and just below
   halfway, halfway and above (carry into ±inf), and one below all-ones
   with a guard.
-* 2 inputs above the output range: ±inf, also with all-ones kept bits
-  and a guard, so a carry added there is caught.
+* 2 finite inputs whose exponent is above the output range: they
+  overflow to ±inf, also with all-ones kept bits and a guard, so a
+  carry added there is caught.
 * 3 smallest-normal-exponent cases: halfway, carry, below halfway.
 * 8 subnormal results, at shifts 0, 1, `g_dout_mant - 1`, `g_dout_mant`
   and `g_dout_mant + 1`: the guard bit at the result's own position,
@@ -572,7 +573,8 @@ reference here.
 44 of the 62 checks fail on the RTL before the fix of "lm_math_fpu_to_fpu:
 large-to-small rounding reads the wrong bit and wraps the mantissa".
 
-Validity range of this phase, asserted at elaboration: `2 <=
+Validity range of this phase; outside it an assert stops the run at the
+start of simulation (time 0): `2 <=
 g_bx_dout_exp <= 30`, `g_bx_dout_exp < g_bx_din_exp <= 31`,
 `g_bx_dout_mant >= 2`, `g_bx_din_mant >= g_bx_dout_mant + 2`, and
 `2**(g_bx_din_exp - 1) - 2**(g_bx_dout_exp - 1) >= g_bx_dout_mant + 2`.
@@ -591,8 +593,10 @@ from 2 to 11 with `g_bx_din_exp` up to 30, `g_bx_dout_mant` 2, 3, 4,
   the VHDL integer range, and at `g_bx_dout_exp = 31` so does
   `C_MAX_CAR_OUT`.
 
-When `g_bx_din_exp = g_bx_dout_exp + 1` the two above-range inputs are
-the input +inf and NaN patterns, which the module also maps to ±inf.
+The two above-range inputs (cases 18 and 19) are finite: their exponent,
+`2**(g_bx_din_exp - 1) + 2**(g_bx_dout_exp - 1) - 1`, is below the
+all-ones input exponent whenever `g_bx_din_exp > g_bx_dout_exp`, so they
+test overflow of the output format, not infinity or NaN inputs.
 
 ### `tb_lm_math_fpu_rounding`
 Four DUTs in parallel, one per rounding mode (ZERO / NEAREST / INF /

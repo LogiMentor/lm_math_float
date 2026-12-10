@@ -38,10 +38,14 @@
 --     range can hold the result. When the mantissa field of a
 --     denormal input has C_DELTA_BIAS or more leading zeros, the
 --     result would need a subnormal output and the exponent wraps
---     instead. This only
---     happens when the output exponent is barely wider than the
---     input exponent and the input mantissa is wide (for example
---     6/50 -> 7/60); single to double is not affected.
+--     instead, giving a wrong finite value, +-0 or +-inf. This is
+--     possible only when g_din_mant > C_DELTA_BIAS, that is
+--     g_din_mant > 2**(g_dout_exp - 1) - 2**(g_din_exp - 1) (for
+--     example 5/50 -> 7/60, where the smallest positive subnormal
+--     input gives +inf, or 6/50 -> 7/60). Single to double
+--     (C_DELTA_BIAS 896, 23-bit input mantissa) is not affected.
+--     Tracked as "lm_math_fpu_to_fpu: small-to-large wraps the
+--     exponent when a subnormal input needs a subnormal output".
 --
 --   Rounding (gen_large_to_small):
 --     Round to nearest, ties away from zero. The guard bit, the
@@ -55,13 +59,13 @@
 --
 --   Subnormal handling (gen_large_to_small):
 --     Results below the smallest normal are produced as subnormals
---     (gradual underflow) and rounded the same way: proc_make_out
---     shifts the implicit 1 and the kept bits right by s_delta and
---     rounds with the bit shifted out at the result's own LSB
---     position. The largest subnormal plus a round-up becomes the
---     smallest normal (the carry is decided in proc_make_char_test,
---     one stage early). A value of at least half the smallest
---     subnormal rounds up to it; smaller values give +-0.
+--     (gradual underflow), rounded to the nearest subnormal with
+--     ties away from zero: proc_make_out shifts the implicit 1 and
+--     the kept bits right by s_delta and rounds with the bit
+--     shifted out at the result's own LSB position. Values below
+--     half the smallest subnormal give signed zero. The largest
+--     subnormal can round up to the smallest normal (that carry is
+--     decided in proc_make_char_test, one stage early).
 --     Known limit: a subnormal input (exponent field 0) is
 --     processed as if it had an implicit 1. The result is still
 --     correct (+-0) whenever 2**(g_din_exp - 1) - 2**(g_dout_exp -

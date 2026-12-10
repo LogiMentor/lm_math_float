@@ -61,16 +61,17 @@
 --                * largest finite exponent: max finite exact and just
 --                  below halfway, halfway and above (carry into
 --                  +-inf), one below all-ones with a guard;
---                * input exponent above the output range: +-inf, also
---                  with all-ones kept bits and a guard (no carry may
---                  be added there);
+--                * finite inputs whose exponent is above the output
+--                  range: overflow to +-inf, also with all-ones kept
+--                  bits and a guard (no carry may be added there);
 --                * smallest normal exponent: halfway, carry, below half;
 --                * subnormal results at shifts 0, 1, g_dout_mant - 1,
 --                  g_dout_mant and g_dout_mant + 1: the guard at the
 --                  result's own position, the largest subnormal
 --                  rounding up to the smallest normal, and half the
 --                  smallest subnormal rounding up to it.
---              Validity range (asserted at elaboration): 2 <=
+--              Validity range; outside it an assert stops the run at
+--              the start of simulation (time 0): 2 <=
 --              g_bx_dout_exp <= 30, g_bx_dout_exp < g_bx_din_exp <= 31,
 --              g_bx_dout_mant >= 2, g_bx_din_mant >= g_bx_dout_mant + 2,
 --              and 2**(g_bx_din_exp - 1) - 2**(g_bx_dout_exp - 1) >=
@@ -81,9 +82,11 @@
 --              23 and 52 with g_bx_din_mant from g_bx_dout_mant + 2 to
 --              g_bx_dout_mant + 29 and 52 / 60, plus 31/60 -> 8/23,
 --              31/60 -> 30/23, 30/60 -> 29/40 and 15/112 -> 11/52.
---              When g_bx_din_exp = g_bx_dout_exp + 1 the two
---              above-range inputs are the input +inf / NaN patterns,
---              which the module also maps to +-inf.
+--              The two above-range inputs (cases 18 and 19) are finite:
+--              their exponent, 2**(g_bx_din_exp - 1) + 2**(g_bx_dout_exp
+--              - 1) - 1, is below the all-ones input exponent whenever
+--              g_bx_din_exp > g_bx_dout_exp, so they test overflow of
+--              the output format, not infinity or NaN inputs.
 --=============================================================================
 
 library ieee;
@@ -427,6 +430,8 @@ architecture tb of tb_lm_math_fpu_to_fpu is
 
 begin
 
+  -- validity range of the bit-exact phase (see the header). This assert
+  -- stops the run at the start of simulation (time 0).
   assert C_BX_EO >= 2 and C_BX_EO <= 30
          and C_BX_EI > C_BX_EO and C_BX_EI <= 31
          and C_BX_MO >= 2 and C_BX_MI >= C_BX_MO + 2

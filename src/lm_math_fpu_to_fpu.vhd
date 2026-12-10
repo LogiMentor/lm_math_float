@@ -35,15 +35,20 @@
 --     zero-detect leg, so it does not "normalize" into a tiny
 --     non-zero value.
 --     Known limit: the normalization assumes the output exponent
---     range can hold the result. When the mantissa field of a
---     denormal input has C_DELTA_BIAS or more leading zeros, the
---     result would need a subnormal output and the exponent wraps
---     instead, giving a wrong finite value, +-0 or +-inf. This is
---     possible only when g_din_mant > C_DELTA_BIAS, that is
---     g_din_mant > 2**(g_dout_exp - 1) - 2**(g_din_exp - 1) (for
---     example 5/50 -> 7/60, where the smallest positive subnormal
---     input gives +inf, or 6/50 -> 7/60). Single to double
---     (C_DELTA_BIAS 896, 23-bit input mantissa) is not affected.
+--     range can hold the result. A denormal input whose mantissa
+--     field has C_DELTA_BIAS or more leading zeros would need a
+--     subnormal output, and the result is wrong in one of two
+--     ways. With exactly C_DELTA_BIAS leading zeros the exponent
+--     becomes 0 and the normalization drops the leading mantissa
+--     bit, giving a wrong value (for example 5/49 -> 7/60, where
+--     the smallest subnormal input gives +-0). With more than
+--     C_DELTA_BIAS leading zeros the exponent wraps (for example
+--     5/50 -> 7/60, where the smallest subnormal input gives
+--     +-inf). This is possible only when
+--     g_din_mant > C_DELTA_BIAS, that is
+--     g_din_mant > 2**(g_dout_exp - 1) - 2**(g_din_exp - 1).
+--     Single to double (C_DELTA_BIAS 896, 23-bit input mantissa)
+--     is not affected.
 --     Tracked as "lm_math_fpu_to_fpu: small-to-large wraps the
 --     exponent when a subnormal input needs a subnormal output".
 --

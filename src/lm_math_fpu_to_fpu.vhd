@@ -14,7 +14,11 @@
 --   generate branches):
 --     A. gen_small_to_large : g_din_exp < g_dout_exp AND
 --                             g_din_mant < g_dout_mant.
---                             Both fields strictly grow.
+--                             Both fields strictly grow. The
+--                             leading-zero count s_shift and the
+--                             exponent subtraction are sized from
+--                             the generics, so no output width is
+--                             tied to a fixed count width.
 --     B. gen_large_to_small : g_din_exp > g_dout_exp AND
 --                             g_din_mant >= g_dout_mant + 2.
 --                             Both fields strictly shrink, mantissa
@@ -25,6 +29,9 @@
 --   Equal sizes and mixed cases (one field grows while the other
 --   shrinks) are NOT implemented and trigger an elaboration
 --   assertion failure via C_SHAPE_OK.
+--   In both branches g_dout_exp must be at most 30: the constant
+--   C_MAX_CAR_OUT = 2**g_dout_exp - 2 is a VHDL integer, and
+--   g_dout_exp = 31 stops elaboration with an integer overflow.
 --
 --   Subnormal handling (gen_small_to_large):
 --     A denormal input is shifted left until the leading 1 reaches
@@ -187,7 +194,6 @@ architecture a_rtl of lm_math_fpu_to_fpu is
   signal s_car_test_2 : unsigned(g_din_exp - 1 downto 0);
   signal s_car_test_1 : unsigned(g_dout_exp - 1 downto 0);
   signal s_delta      : unsigned(g_din_exp - 1 downto 0);
-  signal s_shift      : unsigned(6 downto 0);
 
 begin
 
@@ -224,6 +230,14 @@ begin
     --  at sim start (before the first rising_edge of clk_i). Same
     --  pattern used by lm_math_fpu_sum.
     signal s_dv_o      : std_logic := '0';
+    --* leading-zero count of s_mant_test: f_count_delta returns
+    --  f_ceil_log2(g_dout_mant) + 1 bits (the extra bit holds the
+    --  all-zero count, which the zero-detect leg overrides)
+    constant C_SHIFT_W : natural := f_ceil_log2(g_dout_mant) + 1;
+    --* width of the exponent subtraction: wide enough for both operands,
+    --  so g_dout_exp may be narrower than the count
+    constant C_CAR_W   : natural := f_max(g_dout_exp, C_SHIFT_W);
+    signal s_shift     : unsigned(C_SHIFT_W - 1 downto 0);
   begin
     proc_align_car_in : process(clk_i)
     begin
@@ -249,7 +263,8 @@ begin
     s_shift <= f_count_delta(s_mant_test);
 
     --* Three output cases:
-    --    1) input is +/-0          -> output +0 (both fields zero)
+    --    1) input is +/-0          -> output +/-0 (both fields zero, the
+    --                                 sign is passed through)
     --    2) input is denormal      -> shift mantissa left to normalize and
     --                                 subtract the shift count from the
     --                                 (already bias-corrected) exponent
@@ -259,7 +274,8 @@ begin
     --  zero-detect leg below guards against that.
     s_car_out  <= (others => '0')
                   when (s_car_in_d1 = 0) and (s_mant_test = 0)
-                  else s_car_test_1 - s_shift
+                  else resize(resize(s_car_test_1, C_CAR_W)
+                              - resize(s_shift, C_CAR_W), g_dout_exp)
                   when s_car_in_d1 = 0
                   else s_car_test_1;
     s_mant_out <= (others => '0')

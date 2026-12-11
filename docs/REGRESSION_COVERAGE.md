@@ -21,7 +21,7 @@ class, not every possible input bit pattern.
 | `lm_math_fpu_mult_cmplx` | `tb_lm_math_fpu_mult_cmplx` | none | 3- and 4-multiplier architectures, normal complex products, special operands in every component position, denormal/boundary behavior. |
 | `lm_math_fix_to_fpu` | `tb_lm_math_fix_to_fpu` | none | Signed and unsigned fixed input, corner patterns, leading-zero ladder, alternating patterns, unsigned sign invariant. |
 | `lm_math_fpu_to_fix` | `tb_lm_math_fpu_to_fix` | none | Signed and unsigned fixed output, in-range values, overflow clamps, sub-LSB rounding bracket, special overflow paths, raw negative zero. |
-| `lm_math_fpu_to_fpu` | `tb_lm_math_fpu_to_fpu` | none | Large-to-small and small-to-large resize, mid-range normals, boundaries, special l2s bit patterns, s2l denormal normalization, bit-exact large-to-small rounding: guard bit, carry into the next binade and into ±inf, subnormal-result rounding and carry to the smallest normal. |
+| `lm_math_fpu_to_fpu` | `tb_lm_math_fpu_to_fpu`, `tb_lm_math_fpu_to_fpu_s2l` | none | Large-to-small and small-to-large resize, mid-range normals, boundaries, special l2s bit patterns, s2l denormal normalization, bit-exact large-to-small rounding: guard bit, carry into the next binade and into ±inf, subnormal-result rounding and carry to the smallest normal. Bit-exact small-to-large conversion sized by testbench generics, run at half to single, 4/6 to 5/20 (exponent subtraction wider than `g_dout_exp`) and 11/52 to 15/112 (`g_dout_mant` > 64): normals, subnormal normalization across the leading-zero range, signed zero, documented ±inf / NaN mapping. |
 
 ## What "All Cases" Means Here
 

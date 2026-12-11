@@ -8,8 +8,9 @@ integration limits for `lm_math_float`.
 
 ## Regression Suite
 
-The repository includes 16 self-checking VHDL testbenches with 818 documented
-checks. The testbenches are expected to print `TEST PASSED` and to stop with
+The repository includes 17 self-checking VHDL testbenches, run as 19
+simulations (`tb_lm_math_fpu_to_fpu_s2l` runs at three formats), with 950
+documented checks. The testbenches are expected to print `TEST PASSED` and to stop with
 `severity failure` on mismatches.
 
 The regression covers:

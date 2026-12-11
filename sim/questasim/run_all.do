@@ -6,7 +6,10 @@
 # (severity failure). Inspect the transcript and grep for those markers to
 # see the per-TB outcome. See TESTPLAN.md for the coverage matrix.
 #
-# Usage: vsim -c -do "do run_all.do; quit -f"
+# Usage: python3 scripts/run_questa_tests.py (the gating run: counts every
+# run and exits non-zero unless all pass). By hand, from build/questasim
+# (create it first; vsim writes its transcript in the folder it starts in):
+#   vsim -c -do ../../sim/questasim/run_all.do -do "quit -f"
 # =============================================================================
 
 set TB_LIST [list \

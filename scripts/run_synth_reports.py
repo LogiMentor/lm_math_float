@@ -94,38 +94,75 @@ SYNTH_TOPS = [
     "lm_math_fpu_mult_cmplx",
 ]
 
-UTIL_PATTERNS = {
-    "lut": [
-        r"Slice LUTs\s*\|\s*([0-9,]+)",
-        r"Total LUTs\s*[:;]\s*([0-9,]+)",
-        r"Combinational ALUTs\s*[:;]\s*([0-9,]+)",
-        r"Logic LUTs\s*[:;]\s*([0-9,]+)",
-    ],
-    "reg": [
-        r"Slice Registers\s*\|\s*([0-9,]+)",
-        r"Total registers\s*[:;]\s*([0-9,]+)",
-        r"Dedicated logic registers\s*[:;]\s*([0-9,]+)",
-        r"Registers\s*[:;]\s*([0-9,]+)",
-    ],
-    "dsp": [
-        r"DSPs\s*\|\s*([0-9,]+)",
-        r"DSP Blocks\s*[:;]\s*([0-9,]+)",
-        r"embedded multiplier.*?[:;]\s*([0-9,]+)",
-        r"Mult(?:iplier)?s?\s*[:;]\s*([0-9,]+)",
-    ],
-    "ram": [
-        r"Block RAM Tile\s*\|\s*([0-9,]+)",
-        r"Block RAMs?\s*[:;]\s*([0-9,]+)",
-        r"Memory bits\s*[:;]\s*([0-9,]+)",
-        r"EBRs?\s*[:;]\s*([0-9,]+)",
-    ],
+# Utilization per vendor: the report files to read (globs relative to the
+# tool's work directory, tried in order) and, per summary column, a list of
+# alternative patterns. An alternative is a tuple of patterns whose numbers
+# are added up; the first alternative that matches in the first report that
+# has it is used. Report stage: Vivado post-synthesis (report_utilization
+# right after synth_design), Quartus post-fit (<top>.fit.summary), Diamond
+# post-map (MAP report, .mrp), Libero post-layout (layout log), falling back
+# to the synthesis report (.srr).
+UTIL_REPORTS: dict[str, tuple[tuple[str, ...], dict[str, list[tuple[str, ...]]]]] = {
+    "vivado": (
+        ("utilization.rpt",),
+        {
+            "lut": [(r"^\|\s*Slice LUTs\*?\s*\|\s*([0-9][0-9,]*)",)],
+            "reg": [(r"^\|\s*Slice Registers\s*\|\s*([0-9][0-9,]*)",)],
+            "dsp": [(r"^\|\s*DSPs\s*\|\s*([0-9][0-9,]*)",)],
+            "ram": [(r"^\|\s*Block RAM Tile\s*\|\s*([0-9][0-9.,]*)",)],
+        },
+    ),
+    "quartus": (
+        ("*.fit.summary", "output_files/*.fit.summary"),
+        {
+            "lut": [(r"^\s*Logic utilization \(in ALMs\)\s*:\s*([0-9][0-9,]*)",)],
+            "reg": [(r"^\s*Total registers\s*:\s*([0-9][0-9,]*)",)],
+            "dsp": [(r"^\s*Total DSP Blocks\s*:\s*([0-9][0-9,]*)",)],
+            "ram": [(r"^\s*Total block memory bits\s*:\s*([0-9][0-9,]*)",)],
+        },
+    ),
+    "diamond": (
+        ("**/*.mrp",),
+        {
+            "lut": [(r"Number of LUT4s\s*:\s*([0-9][0-9,]*)",)],
+            "reg": [(r"Number of registers\s*:\s*([0-9][0-9,]*)",)],
+            "dsp": [
+                (r"Number of DSP Blocks\s*:\s*([0-9][0-9,]*)",),
+                (r"MULT18X18D\s*:?\s*([0-9][0-9,]*)",),
+            ],
+            "ram": [(r"Number of block RAMs\s*:\s*([0-9][0-9,]*)",)],
+        },
+    ),
+    "libero": (
+        ("**/*_layout_log.log", "**/*.srr"),
+        {
+            "lut": [(r"\|\s*4LUT\s*\|\s*([0-9][0-9,]*)",)],
+            "reg": [(r"\|\s*DFF\s*\|\s*([0-9][0-9,]*)",)],
+            "dsp": [(r"\|\s*Math[^|]*\|\s*([0-9][0-9,]*)",)],
+            "ram": [(r"\|\s*LSRAM[^|]*\|\s*([0-9][0-9,]*)", r"\|\s*uSRAM[^|]*\|\s*([0-9][0-9,]*)")],
+        },
+    ),
 }
+
+# Unit of the lut column per vendor.
+LUT_UNITS = {
+    "vivado": "LUT6",
+    "quartus": "ALM",
+    "diamond": "LUT4",
+    "libero": "4LUT",
+}
+
+# Tools whose --generic mapping has been verified. The others stop with an
+# error when --generic is given.
+GENERIC_TOOLS = ("vivado", "quartus")
+
+WINDOWS_LAUNCHER_SUFFIXES = (".bat", ".exe", ".cmd")
 
 TOOL_SUBDIRS = {
     "vivado": ("", "bin"),
     "quartus": ("", "bin", "bin64", "quartus/bin", "quartus/bin64"),
-    "diamond": ("", "bin", "bin/nt", "bin/nt64", "ispfpga/bin/nt", "ispfpga/bin/nt64"),
-    "libero": ("", "bin"),
+    "diamond": ("", "bin", "bin/nt", "bin/nt64", "bin/lin64", "ispfpga/bin/nt", "ispfpga/bin/nt64"),
+    "libero": ("", "bin", "Designer/bin", "Libero/bin"),
 }
 
 TOOL_BASENAMES = {
@@ -146,6 +183,20 @@ class SynthResult:
     fmax_mhz: float | None = None
     wns_ns: float | None = None
     utilization: dict[str, str] = field(default_factory=dict)
+    generics: str = ""
+
+
+@dataclass(frozen=True)
+class Generic:
+    """A --generic override: name, canonical VHDL literal and its kind."""
+
+    name: str
+    literal: str
+    kind: str  # "integer", "std_logic" or "boolean"
+
+
+class ToolPathError(Exception):
+    """A tool path that cannot be started on this host."""
 
 
 def host_is_windows() -> bool:
@@ -183,14 +234,19 @@ def executable_names(tool: str, executable: str) -> list[str]:
 
     names: list[str] = []
     for root in roots:
-        root_lower = root.lower()
         candidates = [root]
-        if host_is_windows() and not root_lower.endswith((".bat", ".exe")):
-            candidates.extend([root + ".bat", root + ".exe"])
+        if host_is_windows() and not root.lower().endswith(WINDOWS_LAUNCHER_SUFFIXES):
+            # Windows cannot start an extensionless launcher (for example
+            # Vivado's bin/vivado shell script): only try .bat, .exe, .cmd.
+            candidates = [root + suffix for suffix in WINDOWS_LAUNCHER_SUFFIXES]
         for name in candidates:
             if name not in names:
                 names.append(name)
     return names
+
+
+def startable(path: Path | str) -> bool:
+    return not host_is_windows() or str(path).lower().endswith(WINDOWS_LAUNCHER_SUFFIXES)
 
 
 def resolve_tool(tool: str, executable: str, install_dir: str) -> str | None:
@@ -198,7 +254,16 @@ def resolve_tool(tool: str, executable: str, install_dir: str) -> str | None:
     if executable and (exe_path.is_absolute() or exe_path.parent != Path(".")):
         candidate = abs_path(exe_path)
         if candidate.exists():
-            return str(candidate)
+            if startable(candidate):
+                return str(candidate)
+            for suffix in WINDOWS_LAUNCHER_SUFFIXES:
+                sibling = candidate.with_name(candidate.name + suffix)
+                if sibling.exists():
+                    return str(sibling)
+            raise ToolPathError(
+                f"{tool}: {candidate} has no .bat/.exe/.cmd extension and cannot be "
+                "started on Windows; pass the .bat or .exe launcher instead"
+            )
 
     if install_dir:
         root = abs_path(install_dir)
@@ -212,13 +277,138 @@ def resolve_tool(tool: str, executable: str, install_dir: str) -> str | None:
 
     if executable:
         found = shutil.which(executable)
-        if found:
+        if found and startable(found):
             return found
     for name in executable_names(tool, ""):
         found = shutil.which(name)
-        if found:
+        if found and startable(found):
             return found
     return None
+
+
+def resolve_tool_or_none(tool: str, executable: str, install_dir: str) -> str | None:
+    """resolve_tool for --list-tools: reports a ToolPathError instead of raising."""
+    try:
+        return resolve_tool(tool, executable, install_dir)
+    except ToolPathError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return None
+
+
+# ---------------------------------------------------------------------------
+# --generic: VHDL literals, checked against the entity, translated per vendor
+# ---------------------------------------------------------------------------
+
+INTEGER_TYPES = ("integer", "natural", "positive")
+
+
+def strip_vhdl_comments(text: str) -> str:
+    return re.sub(r"--[^\n]*", "", text)
+
+
+def entity_generics(top: str) -> dict[str, str]:
+    """Generic names (lower case) and declared types of entity `top` in src/<top>.vhd."""
+    source = strip_vhdl_comments((ROOT / "src" / f"{top}.vhd").read_text(encoding="utf-8"))
+    match = re.search(rf"\bentity\s+{re.escape(top)}\s+is\b(.*?)\bend\b", source, re.IGNORECASE | re.DOTALL)
+    if not match:
+        raise ValueError(f"entity {top} not found in src/{top}.vhd")
+    header = match.group(1)
+    clause = re.search(r"\bgeneric\s*\(", header, re.IGNORECASE)
+    if not clause:
+        return {}
+    depth, index = 1, clause.end()
+    while depth and index < len(header):
+        depth += {"(": 1, ")": -1}.get(header[index], 0)
+        index += 1
+    body = header[clause.end() : index - 1]
+    generics: dict[str, str] = {}
+    for item in body.split(";"):
+        if ":" not in item:
+            continue
+        names, declaration = item.split(":", 1)
+        gtype = declaration.split(":=", 1)[0].strip().lower()
+        for name in names.split(","):
+            if name.strip():
+                generics[name.strip().lower()] = " ".join(gtype.split())
+    return generics
+
+
+def parse_generic_literal(name: str, literal: str) -> Generic:
+    text = literal.strip()
+    if re.fullmatch(r"[+-]?[0-9]+", text):
+        return Generic(name, str(int(text)), "integer")
+    if re.fullmatch(r"'[01]'", text):
+        return Generic(name, text, "std_logic")
+    if text.lower() in ("true", "false"):
+        return Generic(name, text.lower(), "boolean")
+    raise ValueError(
+        f"--generic {name}={literal}: unsupported literal; use an integer (8), "
+        "a std_logic character ('0' or '1') or a boolean (true or false)"
+    )
+
+
+def check_generic_type(top: str, generic: Generic, gtype: str) -> None:
+    base = gtype.split()[0] if gtype else ""
+    where = f"--generic {generic.name}={generic.literal}: {top}.{generic.name} is {gtype}"
+    if base in INTEGER_TYPES:
+        if generic.kind != "integer":
+            raise ValueError(f"{where}; give an integer literal")
+        value = int(generic.literal)
+        if base == "natural" and value < 0 or base == "positive" and value < 1:
+            raise ValueError(f"{where}; {value} is out of range")
+        bounds = re.search(r"\brange\s+([+-]?[0-9]+)\s+to\s+([+-]?[0-9]+)", gtype)
+        if bounds and not int(bounds.group(1)) <= value <= int(bounds.group(2)):
+            raise ValueError(f"{where}; {value} is out of range")
+    elif base == "std_logic":
+        if generic.kind != "std_logic":
+            raise ValueError(f"{where}; give '0' or '1'")
+    elif base == "boolean":
+        if generic.kind != "boolean":
+            raise ValueError(f"{where}; give true or false")
+    else:
+        raise ValueError(f"{where}; --generic supports integer, natural, positive, std_logic and boolean only")
+
+
+def parse_generics(values: list[str], modules: list[str]) -> list[Generic]:
+    """Parse --generic NAME=VALUE options and check them against every selected module."""
+    generics: list[Generic] = []
+    seen: set[str] = set()
+    for value in values:
+        if "=" not in value:
+            raise ValueError(f"--generic {value}: expected NAME=VALUE")
+        name, literal = value.split("=", 1)
+        name = name.strip().lower()
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", name):
+            raise ValueError(f"--generic {value}: invalid generic name")
+        if name in seen:
+            raise ValueError(f"--generic {name} is given more than once")
+        seen.add(name)
+        generics.append(parse_generic_literal(name, literal))
+    for top in modules:
+        declared = entity_generics(top)
+        for generic in generics:
+            if generic.name not in declared:
+                raise ValueError(f"--generic {generic.name}: {top} has no generic named {generic.name}")
+            check_generic_type(top, generic, declared[generic.name])
+    return generics
+
+
+def generics_text(generics: list[Generic]) -> str:
+    return ";".join(f"{generic.name}={generic.literal}" for generic in generics)
+
+
+def vivado_generic_value(generic: Generic) -> str:
+    # Vivado takes Verilog-style literals: 1'b0 / 1'b1 for std_logic and boolean.
+    if generic.kind == "std_logic":
+        return "1'b" + generic.literal[1]
+    if generic.kind == "boolean":
+        return "1'b1" if generic.literal == "true" else "1'b0"
+    return generic.literal
+
+
+def quartus_generic_value(generic: Generic) -> str:
+    # Quartus takes VHDL literals: '0' / '1' for std_logic, true / false for boolean.
+    return generic.literal
 
 
 def tcl_path(path: Path | str) -> str:
@@ -248,9 +438,12 @@ def write_common_sdc(work_dir: Path, clock_period_ns: float) -> Path:
     return sdc
 
 
-def vivado_script(top: str, work_dir: Path, clock_period_ns: float) -> Path:
+def vivado_script(top: str, work_dir: Path, clock_period_ns: float, generics: list[Generic]) -> Path:
     script = work_dir / "run_vivado.tcl"
     files = source_list_tcl()
+    generic_options = "".join(
+        f" -generic {tcl_quote(f'{generic.name}={vivado_generic_value(generic)}')}" for generic in generics
+    )
     write_file(
         script,
         f"""set part {VIVADO_PART}
@@ -261,7 +454,7 @@ set_property target_language VHDL [current_project]
 foreach src ${{src_files}} {{
   read_vhdl -vhdl2008 -library {LIB_NAME} $src
 }}
-synth_design -top {top} -part ${{part}} -mode out_of_context
+synth_design -top {top} -part ${{part}} -mode out_of_context{generic_options}
 if {{[llength [get_ports -quiet clk_i]] > 0}} {{
   create_clock -period ${{clk_period}} -name clk_i [get_ports clk_i]
 }}
@@ -281,12 +474,15 @@ puts "LM_SYNTH_METRIC CLOCK_PERIOD_NS=${{clk_period}}"
     return script
 
 
-def quartus_script(top: str, work_dir: Path, clock_period_ns: float) -> Path:
+def quartus_script(top: str, work_dir: Path, clock_period_ns: float, generics: list[Generic]) -> Path:
     sdc = write_common_sdc(work_dir, clock_period_ns)
     script = work_dir / "run_quartus.tcl"
     assignments = "\n".join(
         f"set_global_assignment -name VHDL_FILE {tcl_quote(tcl_path(ROOT / src))} -library {LIB_NAME}"
         for src in SRC_FILES
+    )
+    parameters = "".join(
+        f"set_parameter -name {generic.name} {tcl_quote(quartus_generic_value(generic))}\n" for generic in generics
     )
     write_file(
         script,
@@ -298,14 +494,16 @@ set_global_assignment -name TOP_LEVEL_ENTITY {top}
 set_global_assignment -name VHDL_INPUT_VERSION VHDL_2008
 {assignments}
 set_global_assignment -name SDC_FILE {tcl_quote(tcl_path(sdc))}
-execute_flow -compile
+{parameters}execute_flow -compile
 project_close
 """,
     )
     return script
 
 
-def diamond_script(top: str, work_dir: Path, clock_period_ns: float) -> Path:
+def diamond_script(top: str, work_dir: Path, clock_period_ns: float, generics: list[Generic]) -> Path:
+    if generics:
+        raise ValueError("--generic is not yet verified for Diamond")
     sdc = write_common_sdc(work_dir, clock_period_ns)
     script = work_dir / "run_diamond.tcl"
     sources = "\n".join(
@@ -329,7 +527,9 @@ prj_project close
     return script
 
 
-def libero_script(top: str, work_dir: Path, clock_period_ns: float) -> Path:
+def libero_script(top: str, work_dir: Path, clock_period_ns: float, generics: list[Generic]) -> Path:
+    if generics:
+        raise ValueError("--generic is not yet verified for Libero")
     sdc = write_common_sdc(work_dir, clock_period_ns)
     script = work_dir / "run_libero.tcl"
     imports = "\n".join(
@@ -408,13 +608,6 @@ def parse_number(text: str) -> float | None:
         return None
 
 
-def parse_int_text(text: str) -> str | None:
-    match = re.search(r"([0-9][0-9,]*)", text)
-    if not match:
-        return None
-    return match.group(1).replace(",", "")
-
-
 def parse_metrics(text: str, fallback_period_ns: float) -> tuple[float | None, float | None]:
     wns_ns: float | None = None
     period_ns: float | None = None
@@ -452,17 +645,37 @@ def parse_metrics(text: str, fallback_period_ns: float) -> tuple[float | None, f
     return fmax_mhz, wns_ns
 
 
-def parse_utilization(text: str) -> dict[str, str]:
+def parse_utilization(tool: str, work_dir: Path) -> dict[str, str]:
+    """Read the lut/reg/dsp/ram columns from the vendor report named in UTIL_REPORTS."""
+    globs, fields = UTIL_REPORTS[tool]
+    texts: list[str] = []
+    for pattern in globs:
+        for path in sorted(work_dir.glob(pattern)):
+            if path.is_file():
+                try:
+                    texts.append(path.read_text(encoding="utf-8", errors="replace"))
+                except OSError:
+                    continue
     values: dict[str, str] = {}
-    for key, patterns in UTIL_PATTERNS.items():
-        for pattern in patterns:
-            match = re.search(pattern, text, re.IGNORECASE)
-            if not match:
-                continue
-            value = parse_int_text(match.group(1))
-            if value is not None:
-                values[key] = value
+    for key, alternatives in fields.items():
+        for text in texts:
+            for alternative in alternatives:
+                numbers: list[str] = []
+                for pattern in alternative:
+                    match = re.search(pattern, text, re.IGNORECASE | re.MULTILINE)
+                    if not match:
+                        break
+                    numbers.append(match.group(1).replace(",", ""))
+                else:
+                    if len(numbers) == 1:
+                        values[key] = numbers[0]
+                    else:
+                        values[key] = str(sum(float(number) for number in numbers)).removesuffix(".0")
+                    break
+            if key in values:
                 break
+    if "lut" in values:
+        values["lut_unit"] = LUT_UNITS[tool]
     return values
 
 
@@ -491,20 +704,28 @@ def build_one(
     output_root: Path,
     clock_period_ns: float,
     emit_only: bool,
+    generics: list[Generic],
 ) -> SynthResult:
     work_dir = tool_work_dir(output_root, tool, top)
     work_dir.mkdir(parents=True, exist_ok=True)
-    script = SCRIPT_WRITERS[tool](top, work_dir, clock_period_ns)
+    script = SCRIPT_WRITERS[tool](top, work_dir, clock_period_ns, generics)
     log_file = work_dir / f"{tool}.log"
 
     if emit_only:
-        return SynthResult(tool=tool, top=top, status="scripted", report_dir=work_dir, log_file=log_file)
+        return SynthResult(
+            tool=tool,
+            top=top,
+            status="scripted",
+            report_dir=work_dir,
+            log_file=log_file,
+            generics=generics_text(generics),
+        )
 
     cmd = command_for(tool, command, script)
     rc = run_command(cmd, work_dir, log_file)
     report_text = collect_report_text(work_dir, log_file)
     fmax_mhz, wns_ns = parse_metrics(report_text, clock_period_ns)
-    utilization = parse_utilization(report_text)
+    utilization = parse_utilization(tool, work_dir)
     status = "pass" if rc == 0 else f"fail({rc})"
     return SynthResult(
         tool=tool,
@@ -515,6 +736,7 @@ def build_one(
         fmax_mhz=fmax_mhz,
         wns_ns=wns_ns,
         utilization=utilization,
+        generics=generics_text(generics),
     )
 
 
@@ -546,14 +768,31 @@ def format_float(value: float | None) -> str:
     return f"{value:.2f}"
 
 
-def write_summary(results: list[SynthResult], output_root: Path, clock_period_ns: float) -> None:
+def write_summary(
+    results: list[SynthResult], output_root: Path, clock_period_ns: float, generics: list[Generic]
+) -> None:
     output_root.mkdir(parents=True, exist_ok=True)
     csv_path = output_root / "synthesis_summary.csv"
     md_path = output_root / "synthesis_summary.md"
 
     with csv_path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle)
-        writer.writerow(["tool", "module", "status", "fmax_mhz", "wns_ns", "lut", "reg", "dsp", "ram", "report_dir"])
+        writer.writerow(
+            [
+                "tool",
+                "module",
+                "status",
+                "fmax_mhz",
+                "wns_ns",
+                "lut",
+                "lut_unit",
+                "reg",
+                "dsp",
+                "ram",
+                "generics",
+                "report_dir",
+            ]
+        )
         for result in results:
             writer.writerow(
                 [
@@ -563,9 +802,11 @@ def write_summary(results: list[SynthResult], output_root: Path, clock_period_ns
                     format_float(result.fmax_mhz),
                     format_float(result.wns_ns),
                     result.utilization.get("lut", ""),
+                    result.utilization.get("lut_unit", ""),
                     result.utilization.get("reg", ""),
                     result.utilization.get("dsp", ""),
                     result.utilization.get("ram", ""),
+                    result.generics,
                     str(result.report_dir),
                 ]
             )
@@ -575,8 +816,10 @@ def write_summary(results: list[SynthResult], output_root: Path, clock_period_ns
         "",
         f"Clock target: {clock_period_ns:.3f} ns",
         "",
-        "| Tool | Module | Status | Fmax MHz | WNS ns | LUT | Reg | DSP | RAM |",
-        "|---|---|---|---:|---:|---:|---:|---:|---:|",
+        f"Generics: {generics_text(generics) or 'none (default generics)'}",
+        "",
+        "| Tool | Module | Status | Fmax MHz | WNS ns | LUT | LUT unit | Reg | DSP | RAM | Generics |",
+        "|---|---|---|---:|---:|---:|---|---:|---:|---:|---|",
     ]
     for result in results:
         lines.append(
@@ -589,9 +832,11 @@ def write_summary(results: list[SynthResult], output_root: Path, clock_period_ns
                     format_float(result.fmax_mhz),
                     format_float(result.wns_ns),
                     result.utilization.get("lut", ""),
+                    result.utilization.get("lut_unit", ""),
                     result.utilization.get("reg", ""),
                     result.utilization.get("dsp", ""),
                     result.utilization.get("ram", ""),
+                    result.generics,
                 ]
             )
             + " |"
@@ -609,7 +854,7 @@ def list_tools(commands: dict[str, str], install_dirs: dict[str, str]) -> None:
     for tool in DEFAULT_TOOLS:
         command = commands[tool]
         install_dir = install_dirs[tool] or "<PATH>"
-        found = resolve_tool(tool, command, install_dirs[tool])
+        found = resolve_tool_or_none(tool, command, install_dirs[tool])
         status = found if found else "not found"
         print(f"{tool:8s} dir={install_dir} exe={command} -> {status}")
 
@@ -626,6 +871,18 @@ def main() -> int:
         "--module",
         action="append",
         help="Module to build. May be repeated or comma-separated. Defaults to all modules.",
+    )
+    parser.add_argument(
+        "--generic",
+        action="append",
+        default=[],
+        metavar="NAME=VALUE",
+        help=(
+            "Generic override as a VHDL literal: an integer (8), a std_logic character "
+            "('0' or '1') or a boolean (true or false). May be repeated. Applies to every "
+            "selected module and is checked against each module's entity before any tool "
+            "runs. Supported on Vivado and Quartus only."
+        ),
     )
     parser.add_argument(
         "--clock-period",
@@ -685,6 +942,34 @@ def main() -> int:
         modules = parse_modules(args.module)
     except argparse.ArgumentTypeError as exc:
         parser.error(str(exc))
+    try:
+        generics = parse_generics(args.generic, modules)
+    except (OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    selected_tools = args.tools
+    try:
+        resolved_commands = {
+            tool: resolve_tool(tool, commands[tool], install_dirs[tool]) for tool in selected_tools
+        }
+    except ToolPathError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if not args.emit_only:
+        selected_tools = [tool for tool in selected_tools if resolved_commands[tool] is not None]
+        if not selected_tools:
+            print("No requested vendor tool was found. Set *_DIR in the script or use --emit-only.", file=sys.stderr)
+            return 2
+    unverified = [tool for tool in selected_tools if tool not in GENERIC_TOOLS]
+    if generics and unverified:
+        print(
+            f"error: --generic is not yet verified for {', '.join(unverified)}; "
+            f"run with --tools {','.join(GENERIC_TOOLS)} or without --generic",
+            file=sys.stderr,
+        )
+        return 2
+
     output_root = abs_path(args.output_dir)
     if output_root.exists() and not args.keep_build:
         build_root = abs_path("build")
@@ -693,16 +978,6 @@ def main() -> int:
             return 2
         shutil.rmtree(output_root)
     output_root.mkdir(parents=True, exist_ok=True)
-
-    selected_tools = args.tools
-    resolved_commands = {
-        tool: resolve_tool(tool, commands[tool], install_dirs[tool]) for tool in selected_tools
-    }
-    if not args.emit_only:
-        selected_tools = [tool for tool in selected_tools if resolved_commands[tool] is not None]
-        if not selected_tools:
-            print("No requested vendor tool was found. Set *_DIR in the script or use --emit-only.", file=sys.stderr)
-            return 2
 
     results: list[SynthResult] = []
     for tool in selected_tools:
@@ -717,10 +992,11 @@ def main() -> int:
                 output_root=output_root,
                 clock_period_ns=args.clock_period,
                 emit_only=args.emit_only,
+                generics=generics,
             )
             results.append(result)
 
-    write_summary(results, output_root, args.clock_period)
+    write_summary(results, output_root, args.clock_period, generics)
     print(f"Wrote {output_root / 'synthesis_summary.md'}")
     print(f"Wrote {output_root / 'synthesis_summary.csv'}")
 

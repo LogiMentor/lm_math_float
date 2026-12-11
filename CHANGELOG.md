@@ -25,9 +25,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   README-documented values.
 - README: per-module reset contract (reset port, polarity, and strategy for
   every module in `src/`).
+- `scripts/run_synth_reports.py`: `--generic NAME=VALUE`, repeatable, takes
+  a VHDL literal (integer, `std_logic` or boolean) and applies it to every
+  selected module. Each override is checked against the entity declaration
+  of every selected module before any tool runs, then translated for
+  Vivado (`synth_design -generic`) and Quartus (`set_parameter`). Diamond
+  and Libero stop with a "not yet verified" error when `--generic` is
+  given. Without `--generic` the generated vendor scripts are unchanged.
+- `scripts/run_synth_reports.py`: the summary gains a `lut_unit` column
+  (LUT6, ALM, LUT4 or 4LUT) and a `generics` column, and the markdown
+  summary a `Generics:` line, so every result names its configuration.
+- `scripts/run_questa_tests.py`: the gating QuestaSim / ModelSim run (local,
+  not CI). It starts vsim in `build/questasim` with its transcript there,
+  runs `sim/questasim/run_all.do`, and exits non-zero unless every run
+  listed in `scripts/run_ghdl_tests.py` passes. vsim is found from `--vsim`,
+  `--questa-dir` or `PATH`; the license comes from the environment.
 
 ### Fixed
 
+- `scripts/run_synth_reports.py`: the `lut` column of the summary was
+  always empty (the Vivado pattern did not allow `Slice LUTs*`, and no
+  pattern read Quartus ALMs). Utilization is now read from one named report
+  per vendor: Vivado `utilization.rpt` (post-synthesis), Quartus
+  `<module>.fit.summary` (post-fit), Diamond MAP report (post-map), Libero
+  layout log (post-layout). `reg`, `dsp` and `ram` come from the same
+  reports.
+- `scripts/run_synth_reports.py`: on Windows, `--vivado-dir` picked
+  Vivado's extensionless `bin/vivado` shell script, which Windows cannot
+  start. Only `.bat`, `.exe` and `.cmd` launchers are used on Windows now,
+  for every tool. The install-directory search also covers Diamond's
+  `bin/lin64` and Libero's `Designer/bin` and `Libero/bin`.
+- `sim/questasim/compile_lib.do` located the repository from `[info
+  script]`, which under QuestaSim names the tool's own startup script, not
+  the `.do` file, so every Questa script looked for sources in a fixed
+  folder outside the repository and created its build folder there. It now
+  uses `status file`, the path of the running `.do` file, so the scripts
+  work from a fresh checkout and any start folder, and it moves the
+  transcript under `build/questasim`. Resolves "sim/questasim:
+  compile_lib.do resolves the repository root from the wrong path, so the
+  Questa scripts cannot run from a checkout".
 - `lm_math_fpu_to_fpu`, small-to-large direction: the leading-zero count
   `s_shift` and the exponent subtraction are now sized from the generics.
   `s_shift` was a fixed 7 bits wide, so simulation stopped on a bound check

@@ -149,12 +149,17 @@ python3 scripts/run_ghdl_tests.py
 For simulation with QuestaSim or ModelSim:
 
 ```sh
-cd sim/questasim
-vsim -c -do "do run_all.do; quit -f"
+python3 scripts/run_questa_tests.py
+python3 scripts/run_questa_tests.py --questa-dir /path/to/questasim
 ```
 
-The GHDL script and GitHub Actions workflow both require every testbench to
-emit `TEST PASSED`. A VHDL `severity failure`, a missing pass marker, or a
+The Questa runner starts vsim in `build/questasim`, runs
+`sim/questasim/run_all.do`, and exits non-zero unless every run listed in
+`scripts/run_ghdl_tests.py` passes. It takes the license from the
+environment set up for the QuestaSim edition in use.
+
+The GHDL script, the Questa runner and the GitHub Actions workflow all
+require every testbench run to emit `TEST PASSED`. A VHDL `severity failure`, a missing pass marker, or a
 reported `TEST FAILED` marks the run as failed.
 
 For local FPGA synthesis and timing summaries:
@@ -162,13 +167,18 @@ For local FPGA synthesis and timing summaries:
 ```sh
 python3 scripts/run_synth_reports.py --list-tools
 python3 scripts/run_synth_reports.py --tools auto
+python3 scripts/run_synth_reports.py --tools vivado,quartus --module lm_math_fpu_to_fpu \
+    --generic g_din_exp=5 --generic g_din_mant=10 --generic g_dout_exp=8 --generic g_dout_mant=23
 ```
 
 The synthesis runner is intentionally not part of CI. It uses configured
 Vivado, Quartus, Diamond, and Libero installation directories or executable
 paths, generates vendor scripts under `build/synth`, and writes
 `synthesis_summary.md` plus `synthesis_summary.csv` with Fmax and utilization
-data when the vendor reports provide those fields. Edit the configuration
+data when the vendor reports provide those fields, the unit of the `lut`
+column, and the generic values each result was built with. `--generic`
+overrides a generic with a VHDL literal (Vivado and Quartus only); see
+`docs/USER_GUIDE.md`. Edit the configuration
 block at the top of the script for local tool directories, operating system,
 clock period, and target devices.
 

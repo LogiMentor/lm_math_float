@@ -139,24 +139,35 @@ mapping and the non-exhaustive edge cases that remain outside the pass suite.
 
 ## QuestaSim / ModelSim Regression
 
-Run the full suite:
+Run the full suite, as a gating check:
 
 ```sh
-cd sim/questasim
-vsim -c -do "do run_all.do; quit -f"
+python3 scripts/run_questa_tests.py
+python3 scripts/run_questa_tests.py --questa-dir /path/to/questasim
 ```
 
-Run one bench:
+`scripts/run_questa_tests.py` creates `build/questasim`, starts vsim there
+with `-l build/questasim/transcript`, runs `sim/questasim/run_all.do`, and
+counts `TEST PASSED` / `TEST FAILED` per run. It exits non-zero unless every
+run listed in `scripts/run_ghdl_tests.py` (`TB_LIST` and `GENERIC_RUNS`)
+passes and no other run appears. vsim is found from `--vsim`, then
+`--questa-dir` (the install or `bin` directory; also `LM_QUESTA_DIR`), then
+`PATH`. The license is taken from the environment set up for the QuestaSim
+or ModelSim edition in use (for example `SALT_LICENSE_SERVER` or
+`LM_LICENSE_FILE`); the script never sets it.
+
+Run one bench by hand, from `build/questasim` (create it first):
 
 ```sh
-cd sim/questasim
-vsim -c -do "do run_tb_lm_math_fpu_sum.do; quit -f"
+cd build/questasim
+vsim -c -do ../../sim/questasim/run_tb_lm_math_fpu_sum.do -do "quit -f"
 ```
 
-Each `run_tb_*.do` script sources `compile_lib.do`, compiles the matching
-testbench, runs to completion, and relies on the self-checking assertions.
-The scripts keep `work`, `lm_math_float_lib`, `modelsim.ini`, waveform files,
-and transcripts under `build/questasim`.
+`compile_lib.do` finds the repository from the path of the running `.do`
+file (QuestaSim's `status file`), so the scripts work from any folder.
+Libraries, `modelsim.ini`, waveform files and the transcript go under
+`build/questasim`. vsim writes the first lines of its transcript in the
+folder it starts in, which is why manual runs start in `build/questasim`.
 
 ## Local FPGA Synthesis Reports
 
@@ -205,6 +216,47 @@ python3 scripts/run_synth_reports.py --libero-dir C:/Microchip/Libero_SoC_v2024.
 Equivalent environment variables are `LM_SYNTH_VIVADO_DIR`,
 `LM_SYNTH_QUARTUS_DIR`, `LM_SYNTH_DIAMOND_DIR`, and `LM_SYNTH_LIBERO_DIR`.
 
+On Windows the script only starts launchers with a `.bat`, `.exe` or `.cmd`
+extension: with `--vivado-dir` it picks `bin/vivado.bat`, not the
+extensionless `bin/vivado` shell script, which Windows cannot start. An
+explicit extensionless path is replaced by a `.bat` / `.exe` / `.cmd` file
+next to it, or stops with an error when there is none.
+
+### Generic overrides
+
+`--generic NAME=VALUE` overrides a generic of the synthesized top. It may be
+repeated, applies to every module selected with `--module`, and takes a VHDL
+literal. Before any tool runs, the script checks each override against the
+entity declaration of every selected module and stops on a name that is not
+declared or a literal that does not fit the declared type:
+
+| Declared type | Literal | Vivado (`synth_design -generic`) | Quartus (`set_parameter`) |
+|---|---|---|---|
+| `integer`, `natural`, `positive` (and ranges) | `8` | `NAME=8` | `8` |
+| `std_logic` | `'0'`, `'1'` | `NAME=1'b0`, `NAME=1'b1` | `'0'`, `'1'` |
+| `boolean` | `true`, `false` | `NAME=1'b1`, `NAME=1'b0` | `true`, `false` |
+
+Other types are rejected. `--generic` is supported on Vivado and Quartus
+only: with Diamond or Libero selected it stops with a "not yet verified"
+error. Quote `std_logic` literals for the shell, for example
+`--generic "g_is_signed='0'"`. The summary records the overrides: a
+`Generics:` line and a `Generics` column in `synthesis_summary.md`, and a
+`generics` column (`NAME=VALUE;NAME=VALUE`, empty for the defaults) in
+`synthesis_summary.csv`. Use a separate `--output-dir` per configuration so
+results are not overwritten.
+
+### Utilization columns
+
+Each vendor's utilization comes from one report, at the stage below. The
+`lut_unit` column names the unit of the `lut` column.
+
+| Tool | Report (under `build/synth/<tool>/<module>/`) | Stage | `lut` (`lut_unit`) | `reg` | `dsp` | `ram` |
+|---|---|---|---|---|---|---|
+| Vivado | `utilization.rpt` | post-synthesis | `Slice LUTs` (LUT6) | `Slice Registers` | `DSPs` | `Block RAM Tile` |
+| Quartus | `<module>.fit.summary` | post-fit | `Logic utilization (in ALMs)` (ALM) | `Total registers` | `Total DSP Blocks` | `Total block memory bits` |
+| Diamond | MAP report (`*.mrp`) | post-map | `Number of LUT4s` (LUT4) | `Number of registers` | `Number of DSP Blocks` or `MULT18X18D` | `Number of block RAMs` |
+| Libero | layout log (`*_layout_log.log`), else the synthesis report (`*.srr`) | post-layout | `4LUT` (4LUT) | `DFF` | `Math` blocks | `LSRAM` + `uSRAM` |
+
 Useful commands:
 
 ```sh
@@ -212,13 +264,15 @@ python3 scripts/run_synth_reports.py --emit-only --tools vivado,quartus
 python3 scripts/run_synth_reports.py --module lm_math_fpu_prod
 python3 scripts/run_synth_reports.py --clock-period 5.0
 python3 scripts/run_synth_reports.py --vivado-dir /path/to/Vivado/2024.2
+python3 scripts/run_synth_reports.py --tools vivado,quartus --module lm_math_fpu_prod \
+    --generic "g_mult_vs_logic='1'" --output-dir build/synth_prod_mult
 ```
 
 Fmax is taken from vendor timing reports when present. When only requested
 clock period and slack are available, the script reports an approximate Fmax
-derived from those values. Utilization parsing is best effort because report
-formats differ across tool versions; keep the raw reports under
-`build/synth/<tool>/<module>/` with any published result.
+derived from those values. Utilization is read from the reports in the table
+above; report formats can change across tool versions, so keep the raw
+reports under `build/synth/<tool>/<module>/` with any published result.
 
 Generated outputs are allowed only under `build/`. The repository hygiene
 check fails on known simulator, synthesis, implementation, log, waveform, and
@@ -266,6 +320,6 @@ Before publishing from a local working copy:
 3. Install local hooks with
    `pre-commit install --hook-type pre-commit --hook-type commit-msg --hook-type pre-push`.
 4. Run `python3 scripts/run_ghdl_tests.py` on a machine with GHDL.
-5. Run `vsim -c -do "do run_all.do; quit -f"` when QuestaSim is available.
+5. Run `python3 scripts/run_questa_tests.py` when QuestaSim is available.
 6. Publish only the reviewed public branch. Do not push local archive,
    experiment, or mirror refs to the public repository.

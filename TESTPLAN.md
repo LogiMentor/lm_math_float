@@ -632,13 +632,24 @@ the bench stops at the start of simulation (time 0) with a bound-check
 failure at the `s_shift` assignment, before any check runs; at single →
 double, a format that worked before, it passes 44/44 on both RTLs.
 
-Validity range; outside it an assert stops the run at the start of
-simulation (time 0): `g_sx_din_exp >= 2`,
+Validity range: `g_sx_din_exp >= 2`,
 `g_sx_din_exp < g_sx_dout_exp <= 30`,
 `2 <= g_sx_din_mant < g_sx_dout_mant`, and
 `g_sx_din_mant <= C_DELTA_BIAS`, where
-`C_DELTA_BIAS = 2**(g_sx_dout_exp - 1) - 2**(g_sx_din_exp - 1)`. The
-limits come from the following:
+`C_DELTA_BIAS = 2**(g_sx_dout_exp - 1) - 2**(g_sx_din_exp - 1)`. For
+small-to-large shapes outside the range (for example 5/50 → 7/60 or
+5/1 → 7/6) an assert in the bench stops the run at the start of
+simulation (time 0). Two kinds of format stop differently:
+
+* at elaboration, before the assert can run: a negative `C_DELTA_BIAS`
+  (`g_sx_dout_exp < g_sx_din_exp`, for example 5/10 → 4/23, because the
+  bench constant `C_D` is a natural) and `g_sx_dout_exp = 31` (the
+  module's `C_MAX_CAR_OUT` overflows the integer range);
+* at time 0 with the module's `C_SHAPE_OK` diagnostic instead of the
+  bench's: shapes that elaborate but are not small-to-large (for example
+  5/10 → 8/10 or 5/10 → 5/23); GHDL reports that assert first.
+
+The limits come from the following:
 
 * at `g_sx_din_mant = 1` the leading-zero cases cannot be built;
 * the last condition keeps every subnormal input inside the normal

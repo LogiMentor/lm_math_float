@@ -37,17 +37,29 @@
 --              C_DELTA_BIAS = 2**(g_sx_dout_exp - 1) - 2**(g_sx_din_exp
 --              - 1) is the output bias minus the input bias.
 --
---              Validity range; outside it an assert stops the run at
---              the start of simulation (time 0): g_sx_din_exp >= 2,
---              g_sx_din_exp < g_sx_dout_exp <= 30, 2 <= g_sx_din_mant <
+--              Validity range: g_sx_din_exp >= 2, g_sx_din_exp <
+--              g_sx_dout_exp <= 30, 2 <= g_sx_din_mant <
 --              g_sx_dout_mant, and g_sx_din_mant <= C_DELTA_BIAS. The
 --              last condition keeps every subnormal input inside the
 --              normal output range, away from the known limit tracked as
 --              "lm_math_fpu_to_fpu: small-to-large wraps the exponent
 --              when a subnormal input needs a subnormal output".
---              g_sx_dout_exp = 31 does not elaborate (the module's
---              constant C_MAX_CAR_OUT = 2**g_dout_exp - 2 overflows the
---              integer range). Verified in simulation on a sampled grid,
+--              Outside the range the run stops in one of three ways:
+--                * at elaboration, when C_DELTA_BIAS would be negative
+--                  (g_sx_dout_exp < g_sx_din_exp, for example 5/10 ->
+--                  4/23: the bench constant C_D is a natural), or when
+--                  g_sx_dout_exp = 31 (the module's constant
+--                  C_MAX_CAR_OUT = 2**g_dout_exp - 2 overflows the
+--                  integer range);
+--                * at the start of simulation (time 0) with the module's
+--                  C_SHAPE_OK diagnostic, for shapes that elaborate but
+--                  are not small-to-large (for example 5/10 -> 8/10 or
+--                  5/10 -> 5/23); GHDL reports that assert before the
+--                  bench's own;
+--                * at the start of simulation (time 0) with the bench's
+--                  diagnostic, for small-to-large shapes outside the
+--                  range (for example 5/50 -> 7/60 or 5/1 -> 7/6).
+--              Verified in simulation on a sampled grid,
 --              not on every combination: g_sx_din_exp 2 to 11 with
 --              g_sx_dout_exp up to 30, g_sx_din_mant 2, 3, 4, 10, 23,
 --              31, 32, 33 and 52 with g_sx_dout_mant from

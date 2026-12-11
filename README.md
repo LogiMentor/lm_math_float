@@ -178,7 +178,7 @@ repository root or under source/script/documentation directories.
 
 ## Verification Status
 
-The suite contains 16 self-checking testbenches with 818 documented checks.
+The suite contains 17 self-checking testbenches with 862 documented checks.
 Coverage includes direct helper regressions, normal arithmetic, selected IEEE
 special encodings, subnormal and flush-to-zero behavior, conversion
 boundaries, complex-product architectures, mid-stream reset tests for the

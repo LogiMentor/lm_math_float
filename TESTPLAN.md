@@ -40,9 +40,10 @@ Each TB also has its own `run_tb_<name>.do` for focused debug.
 | `tb_lm_math_fix_to_fpu`     | PASS | 58 | 2 (signed + unsigned) | 29 codes × 2: corner patterns, full leading-zero ladder on BOTH DUTs (every LZ count from 0 to 17, where signed DUT counts on `abs(code)` and unsigned DUT counts on the raw pattern), alternating bit patterns; unsigned never produces sign='1' |
 | `tb_lm_math_fpu_to_fix`     | PASS | 60 | 2 (Q3.13 signed + UQ3.13) | 14 in-range × 2 (±2 LSB, incl. ±2.0, ±3.99), 4 overflow exact match, 7 sub-LSB / denormal exact match (0.4·LSB and 0.6·LSB bracket the RTN decision), 4 overflow-path specials (+inf / -inf / +NaN / -NaN) and 1 sign-zero raw pattern (-0.0 driven as slv since VHDL `real` collapses it to +0.0) |
 | `tb_lm_math_fpu_to_fpu`     | PASS | 100 | 3 (l2s + s2l + bit-exact l2s) | 10 l2s normals + 3 boundary + 6 s2l-denormal × 2 + 3 special, 10 s2l normals + 6 s2l-denormal (single denormal → double normal, exercises gen_small_to_large's shift-and-rebias + ±0 zero-detect leg), 31 bit-exact l2s rounding cases × 2 signs (guard bit, carry into the next binade and into ±inf, subnormal results) |
+| `tb_lm_math_fpu_to_fpu_s2l` | PASS | 44 | 1 (generic-sized s2l) | 22 bit-exact small-to-large cases × 2 signs at half → single by default: 4 normals, 14 subnormal inputs across the leading-zero range (single bit and bit plus ones), signed zero, and the documented 1.x mapping of ±inf / NaN inputs to large finite values |
 | `tb_lm_math_fpu_rounding`   | PASS | 56 | 4 (one per mode) | 14 vectors × 4 modes (ZERO / NEAREST / INF / NEGINF). Full (sign × guard) matrix on the normal path, mantissa-overflow exponent bump on both signs, denormal-becoming-normal on guard=11 and guard=10 for both signs |
 | `tb_lm_math_latency`        | PASS | 26 | 26 | Latency of every core measured from the RTL and compared with the `lm_math_float_pkg` latency functions: sum ×2, prod ×4 (`g_pipe_stages` 2/3/5/8), div ×5 (incl. `g_chunk_size` 1 and > `g_data_mant`), div2, mult_cmplx ×4 (both architectures), fix_to_fpu ×2, to_fix ×3 (every branch), to_fpu ×2 (both branches), rounding, plus sqrt normal/special against the README values |
-| **Total**                   | **PASS** | **818** | — | — |
+| **Total**                   | **PASS** | **862** | — | — |
 
 ## How to read the table
 
@@ -60,7 +61,8 @@ Each TB also has its own `run_tb_<name>.do` for focused debug.
 * **±1 ULP** on the mantissa is the default reference (most TBs).
 * **±2 ULP** for `mult_cmplx`, `fpu_to_fpu`, `fix_to_fpu` (longer
   rounding chain or format-resize loss). The bit-exact phase of
-  `fpu_to_fpu` is exact (see its section).
+  `fpu_to_fpu` and `tb_lm_math_fpu_to_fpu_s2l` are exact (see their
+  sections).
 * **One-sided 1 ULP floor** for `fpu_sqrt`: the DUT truncates (computes
   `floor(sqrt(X))` on the scaled mantissa) while `ieee.float_pkg.sqrt`
   rounds to nearest, so the DUT result must equal the rounded reference
@@ -597,6 +599,60 @@ The two above-range inputs (cases 18 and 19) are finite: their exponent,
 `2**(g_bx_din_exp - 1) + 2**(g_bx_dout_exp - 1) - 1`, is below the
 all-ones input exponent whenever `g_bx_din_exp > g_bx_dout_exp`, so they
 test overflow of the output format, not infinity or NaN inputs.
+
+### `tb_lm_math_fpu_to_fpu_s2l`
+Bit-exact small-to-large bench, separate from `tb_lm_math_fpu_to_fpu` so
+that a failure in one direction cannot hide the other direction's checks.
+One DUT, `uut_sx`, is sized by the testbench generics `g_sx_din_exp`,
+`g_sx_din_mant`, `g_sx_dout_exp` and `g_sx_dout_mant` (default half →
+single, 5/10 → 8/23). Small to large is exact, so every input is built
+from raw fields, the expected output is built from fields too, and
+`dout` is compared bit-exact. 22 cases, each with sign 0 and sign 1
+(44 checks):
+
+* 4 normals: smallest normal, mid exponent (the input bias) with only
+  the mantissa LSB set and with an all-ones mantissa, largest finite.
+* 14 subnormal inputs at leading-zero counts 0, 1,
+  `(g_sx_din_mant - 1) / 2`, `2**(N - 1) - 1`, `2**(N - 1)`,
+  `g_sx_din_mant - 2` and `g_sx_din_mant - 1`, with
+  `N = f_ceil_log2(g_sx_din_mant)`, each as a single 1 bit and as a 1
+  bit followed by all ones. The two `2**(N - 1)` counts sit where the
+  top bit of the count changes. A subnormal input with `lz` leading
+  zeros gives the output exponent `C_DELTA_BIAS - lz` and the bits
+  below its leading 1, left-aligned.
+* Signed zero: the sign is preserved.
+* 3 all-ones input exponents (±inf, a quiet NaN, a NaN with only the
+  mantissa LSB set), pinned bit-exact to the documented 1.x mapping:
+  the exponent is shifted by `C_DELTA_BIAS` and the output is a large
+  finite value, with the mantissa passed through.
+
+On the RTL before the fix of "lm_math_fpu_to_fpu: small-to-large fails a
+bound check unless g_dout_mant is 33 to 64 and g_dout_exp is at least 7"
+the bench stops at the start of simulation (time 0) with a bound-check
+failure at the `s_shift` assignment, before any check runs; at single →
+double, a format that worked before, it passes 44/44 on both RTLs.
+
+Validity range; outside it an assert stops the run at the start of
+simulation (time 0): `g_sx_din_exp >= 2`,
+`g_sx_din_exp < g_sx_dout_exp <= 30`,
+`2 <= g_sx_din_mant < g_sx_dout_mant`, and
+`g_sx_din_mant <= C_DELTA_BIAS`, where
+`C_DELTA_BIAS = 2**(g_sx_dout_exp - 1) - 2**(g_sx_din_exp - 1)`. The
+limits come from the following:
+
+* at `g_sx_din_mant = 1` the leading-zero cases cannot be built;
+* the last condition keeps every subnormal input inside the normal
+  output range, away from the known limit tracked as
+  "lm_math_fpu_to_fpu: small-to-large wraps the exponent when a
+  subnormal input needs a subnormal output";
+* at `g_sx_dout_exp = 31` the module's `C_MAX_CAR_OUT` overflows the
+  VHDL integer range.
+
+The bench passes in simulation at 4092 sampled formats inside that
+range, not at every combination: `g_sx_din_exp` from 2 to 11 with
+`g_sx_dout_exp` up to 30, `g_sx_din_mant` 2, 3, 4, 10, 23, 31, 32, 33
+and 52 with `g_sx_dout_mant` from `g_sx_din_mant + 1` up to 112, plus
+15/112 → 20/120, 20/60 → 30/100, 29/52 → 30/60 and 2/2 → 30/3.
 
 ### `tb_lm_math_fpu_rounding`
 Four DUTs in parallel, one per rounding mode (ZERO / NEAREST / INF /

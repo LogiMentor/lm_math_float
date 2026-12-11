@@ -28,6 +28,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `lm_math_fpu_to_fpu`, small-to-large direction: the leading-zero count
+  `s_shift` and the exponent subtraction are now sized from the generics.
+  `s_shift` was a fixed 7 bits wide, so simulation stopped on a bound check
+  unless `g_dout_mant` was 33 to 64 and `g_dout_exp` at least 7: half to
+  single (`5/10 -> 8/23`) and double to quad (`11/52 -> 15/112`) could not
+  run, and Vivado synthesis of half to single failed with a width
+  mismatch. Results for the
+  formats that worked before are unchanged (single to double is
+  bit-identical on 204,700 vectors), and latency is unchanged. Resolves
+  "lm_math_fpu_to_fpu: small-to-large fails a bound check unless
+  g_dout_mant is 33 to 64 and g_dout_exp is at least 7". The module header
+  now also states that `g_dout_exp` must be at most 30 (`C_MAX_CAR_OUT` is
+  a VHDL integer). New testbench `tb_lm_math_fpu_to_fpu_s2l`: a bit-exact
+  small-to-large bench sized by testbench generics (default half to
+  single), 22 cases in both signs (44 checks); on the previous RTL it stops
+  at the start of simulation with the bound-check failure. The suite is
+  now 17 testbenches with 862 checks.
 - `lm_math_fpu_to_fpu`, large-to-small direction: rounding now reads the
   guard bit (the first dropped mantissa bit) instead of the second one, and
   a round-up of an all-ones mantissa carries into the exponent instead of

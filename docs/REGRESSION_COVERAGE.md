@@ -21,7 +21,7 @@ class, not every possible input bit pattern.
 | `lm_math_fpu_mult_cmplx` | `tb_lm_math_fpu_mult_cmplx` | none | 3- and 4-multiplier architectures, normal complex products, special operands in every component position, denormal/boundary behavior. |
 | `lm_math_fix_to_fpu` | `tb_lm_math_fix_to_fpu` | none | Signed and unsigned fixed input, corner patterns, leading-zero ladder, alternating patterns, unsigned sign invariant. |
 | `lm_math_fpu_to_fix` | `tb_lm_math_fpu_to_fix` | none | Signed and unsigned fixed output, in-range values, overflow clamps, sub-LSB rounding bracket, special overflow paths, raw negative zero. |
-| `lm_math_fpu_to_fpu` | `tb_lm_math_fpu_to_fpu` | none | Large-to-small and small-to-large resize, mid-range normals, boundaries, special l2s bit patterns, s2l denormal normalization. |
+| `lm_math_fpu_to_fpu` | `tb_lm_math_fpu_to_fpu` | none | Large-to-small and small-to-large resize, mid-range normals, boundaries, special l2s bit patterns, s2l denormal normalization, bit-exact large-to-small rounding: guard bit, carry into the next binade and into ±inf, subnormal-result rounding and carry to the smallest normal. |
 
 ## What "All Cases" Means Here
 

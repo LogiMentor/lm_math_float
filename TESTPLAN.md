@@ -39,10 +39,10 @@ Each TB also has its own `run_tb_<name>.do` for focused debug.
 | `tb_lm_math_fpu_mult_cmplx` | PASS | 88 | 2 (arch 0 + arch 1) | 10 normals × 2 (incl. pure-imaginary and high-mag integer-valued) + 7 special complex (NaN/inf in every operand position, both signs) + 9 denormal/boundary × 2 (FTZ propagated from prod on subnormal-magnitude components, overflow→inf [`error_o` only, no dout check], negative-denormal sign propagation through FTZ, all-four-denormal flush corner, end-to-end lock of the prod 2.0.2 subnormal-input rescue) |
 | `tb_lm_math_fix_to_fpu`     | PASS | 58 | 2 (signed + unsigned) | 29 codes × 2: corner patterns, full leading-zero ladder on BOTH DUTs (every LZ count from 0 to 17, where signed DUT counts on `abs(code)` and unsigned DUT counts on the raw pattern), alternating bit patterns; unsigned never produces sign='1' |
 | `tb_lm_math_fpu_to_fix`     | PASS | 60 | 2 (Q3.13 signed + UQ3.13) | 14 in-range × 2 (±2 LSB, incl. ±2.0, ±3.99), 4 overflow exact match, 7 sub-LSB / denormal exact match (0.4·LSB and 0.6·LSB bracket the RTN decision), 4 overflow-path specials (+inf / -inf / +NaN / -NaN) and 1 sign-zero raw pattern (-0.0 driven as slv since VHDL `real` collapses it to +0.0) |
-| `tb_lm_math_fpu_to_fpu`     | PASS | 38 | 2 (l2s + s2l) | 10 l2s normals + 3 boundary + 6 s2l-denormal × 2 + 3 special, 10 s2l normals + 6 s2l-denormal (single denormal → double normal, exercises gen_small_to_large's shift-and-rebias + ±0 zero-detect leg) |
+| `tb_lm_math_fpu_to_fpu`     | PASS | 100 | 3 (l2s + s2l + bit-exact l2s) | 10 l2s normals + 3 boundary + 6 s2l-denormal × 2 + 3 special, 10 s2l normals + 6 s2l-denormal (single denormal → double normal, exercises gen_small_to_large's shift-and-rebias + ±0 zero-detect leg), 31 bit-exact l2s rounding cases × 2 signs (guard bit, carry into the next binade and into ±inf, subnormal results) |
 | `tb_lm_math_fpu_rounding`   | PASS | 56 | 4 (one per mode) | 14 vectors × 4 modes (ZERO / NEAREST / INF / NEGINF). Full (sign × guard) matrix on the normal path, mantissa-overflow exponent bump on both signs, denormal-becoming-normal on guard=11 and guard=10 for both signs |
 | `tb_lm_math_latency`        | PASS | 26 | 26 | Latency of every core measured from the RTL and compared with the `lm_math_float_pkg` latency functions: sum ×2, prod ×4 (`g_pipe_stages` 2/3/5/8), div ×5 (incl. `g_chunk_size` 1 and > `g_data_mant`), div2, mult_cmplx ×4 (both architectures), fix_to_fpu ×2, to_fix ×3 (every branch), to_fpu ×2 (both branches), rounding, plus sqrt normal/special against the README values |
-| **Total**                   | **PASS** | **756** | — | — |
+| **Total**                   | **PASS** | **818** | — | — |
 
 ## How to read the table
 
@@ -59,7 +59,8 @@ Each TB also has its own `run_tb_<name>.do` for focused debug.
 
 * **±1 ULP** on the mantissa is the default reference (most TBs).
 * **±2 ULP** for `mult_cmplx`, `fpu_to_fpu`, `fix_to_fpu` (longer
-  rounding chain or format-resize loss).
+  rounding chain or format-resize loss). The bit-exact phase of
+  `fpu_to_fpu` is exact (see its section).
 * **One-sided 1 ULP floor** for `fpu_sqrt`: the DUT truncates (computes
   `floor(sqrt(X))` on the scaled mantissa) while `ieee.float_pkg.sqrt`
   rounds to nearest, so the DUT result must equal the rounded reference
@@ -511,7 +512,9 @@ scope for a pure-coverage PR; tracked separately.
 
 ### `tb_lm_math_fpu_to_fpu`
 Dual-direction: `uut_l2s` (large→small: 11/52 → 8/23) and `uut_s2l`
-(small→large: 8/23 → 11/52). Four phases per direction:
+(small→large: 8/23 → 11/52), plus a third DUT, `uut_bx`, for the
+bit-exact large-to-small phase described at the end of this section.
+Four phases per direction:
 
 * 10 mid-range normals on both DUTs (±2 ULP vs `float_pkg.resize()`).
 * 3 boundary vectors (1e+300, 1e-300, -1e+300) — only the l2s
@@ -535,6 +538,65 @@ Dual-direction: `uut_l2s` (large→small: 11/52 → 8/23) and `uut_s2l`
 The s2l direction uncovered the pipeline alignment fix in 2.0.1
 (`s_car_in_d1` register + explicit zero-detect leg in
 `gen_small_to_large`).
+
+Bit-exact large-to-small phase (`uut_bx`, 62 checks). The DUT is sized
+by the testbench generics `g_bx_din_exp`, `g_bx_din_mant`,
+`g_bx_dout_exp` and `g_bx_dout_mant` (default 11/52 → 8/23). 31 cases,
+each with sign 0 and sign 1, are built from raw fields: the input
+exponent, the kept mantissa bits, the guard bit (the first dropped bit)
+and the dropped bits below it. The expected output is built from fields
+for round to nearest, ties away from zero, and `dout` is compared
+bit-exact. The ±2 ULP compare of the other phases cannot tell a wrong
+rounding direction from a right one, nor the largest finite value from
++inf, and `float_pkg.resize()` rounds ties to even, so it is not the
+reference here.
+
+* 7 mid-exponent guard-bit cases: exact, halfway, just below and just
+  above halfway, the second dropped bit alone, the kept LSB alone and
+  with a guard.
+* 6 mid-exponent carry cases: all-ones kept bits with a guard (halfway
+  and above, carry into the next binade) and without one (below
+  halfway, second dropped bit alone, exact), and one below all-ones with
+  a guard (no carry).
+* 5 largest-finite-exponent cases: max finite exact and just below
+  halfway, halfway and above (carry into ±inf), and one below all-ones
+  with a guard.
+* 2 finite inputs whose exponent is above the output range: they
+  overflow to ±inf, also with all-ones kept bits and a guard, so a
+  carry added there is caught.
+* 3 smallest-normal-exponent cases: halfway, carry, below halfway.
+* 8 subnormal results, at shifts 0, 1, `g_dout_mant - 1`, `g_dout_mant`
+  and `g_dout_mant + 1`: the guard bit at the result's own position,
+  the largest subnormal rounding up to the smallest normal, half the
+  smallest subnormal rounding up to it, and a smaller value giving ±0.
+
+44 of the 62 checks fail on the RTL before the fix of "lm_math_fpu_to_fpu:
+large-to-small rounding reads the wrong bit and wraps the mantissa".
+
+Validity range of this phase; outside it an assert stops the run at the
+start of simulation (time 0): `2 <=
+g_bx_dout_exp <= 30`, `g_bx_dout_exp < g_bx_din_exp <= 31`,
+`g_bx_dout_mant >= 2`, `g_bx_din_mant >= g_bx_dout_mant + 2`, and
+`2**(g_bx_din_exp - 1) - 2**(g_bx_dout_exp - 1) >= g_bx_dout_mant + 2`.
+The phase passes in simulation at 2000 sampled
+formats inside that range, not at every combination: `g_bx_dout_exp`
+from 2 to 11 with `g_bx_din_exp` up to 30, `g_bx_dout_mant` 2, 3, 4,
+10, 23 and 52 with `g_bx_din_mant` from `g_bx_dout_mant + 2` to
+`g_bx_dout_mant + 29` and 52 / 60, plus 31/60 → 8/23, 31/60 → 30/23,
+30/60 → 29/40, 30/62 → 25/23, 20/60 → 19/50, 16/80 → 15/64 and
+15/112 → 11/52. The limits come from the following:
+
+* at `g_bx_dout_mant = 1` two expected-value formulas no longer hold (the
+  kept LSB plus a guard, and a guard at shift 0);
+* the last condition gives every subnormal-result case a normal input;
+* at `g_bx_din_exp = 32`, `2**(g_din_exp - 1)` in the module overflows
+  the VHDL integer range, and at `g_bx_dout_exp = 31` so does
+  `C_MAX_CAR_OUT`.
+
+The two above-range inputs (cases 18 and 19) are finite: their exponent,
+`2**(g_bx_din_exp - 1) + 2**(g_bx_dout_exp - 1) - 1`, is below the
+all-ones input exponent whenever `g_bx_din_exp > g_bx_dout_exp`, so they
+test overflow of the output format, not infinity or NaN inputs.
 
 ### `tb_lm_math_fpu_rounding`
 Four DUTs in parallel, one per rounding mode (ZERO / NEAREST / INF /

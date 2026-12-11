@@ -18,9 +18,10 @@
 --     B. gen_large_to_small : g_din_exp > g_dout_exp AND
 --                             g_din_mant >= g_dout_mant + 2.
 --                             Both fields strictly shrink, mantissa
---                             by at least 2 bits (the branch needs
---                             s_mant_in(g_din_mant - g_dout_mant - 2)
---                             for rounding).
+--                             by at least 2 bits. Rounding itself
+--                             only needs one dropped bit (the guard
+--                             bit); the 2-bit minimum is kept as the
+--                             supported range of this release.
 --   Equal sizes and mixed cases (one field grows while the other
 --   shrinks) are NOT implemented and trigger an elaboration
 --   assertion failure via C_SHAPE_OK.
@@ -33,6 +34,49 @@
 --     +-0 input is detected before that step by an explicit
 --     zero-detect leg, so it does not "normalize" into a tiny
 --     non-zero value.
+--     Known limit: the normalization assumes the output exponent
+--     range can hold the result. A denormal input whose mantissa
+--     field has C_DELTA_BIAS or more leading zeros would need a
+--     subnormal output, and the result is wrong in one of two
+--     ways. With exactly C_DELTA_BIAS leading zeros the exponent
+--     becomes 0 and the normalization drops the leading mantissa
+--     bit, giving a wrong value (for example 5/49 -> 7/60, where
+--     the smallest subnormal input gives +-0). With more than
+--     C_DELTA_BIAS leading zeros the exponent wraps (for example
+--     5/50 -> 7/60, where the smallest subnormal input gives
+--     +-inf). This is possible only when
+--     g_din_mant > C_DELTA_BIAS, that is
+--     g_din_mant > 2**(g_dout_exp - 1) - 2**(g_din_exp - 1).
+--     Single to double (C_DELTA_BIAS 896, 23-bit input mantissa)
+--     is not affected.
+--     Tracked as "lm_math_fpu_to_fpu: small-to-large wraps the
+--     exponent when a subnormal input needs a subnormal output".
+--
+--   Rounding (gen_large_to_small):
+--     Round to nearest, ties away from zero. The guard bit, the
+--     first dropped mantissa bit s_mant_in(g_din_mant - g_dout_mant
+--     - 1), alone decides the round-up: with ties away from zero
+--     the bits below it never change the result, so no sticky bit
+--     is kept. A round-up of all-ones kept bits carries into the
+--     exponent (proc_make_char_test adds the carry, the mantissa
+--     wraps to 0). From the largest finite exponent the carry
+--     gives the all-ones exponent with a zero mantissa: +-inf.
+--
+--   Subnormal handling (gen_large_to_small):
+--     Results below the smallest normal are produced as subnormals
+--     (gradual underflow), rounded to the nearest subnormal with
+--     ties away from zero: proc_make_out shifts the implicit 1 and
+--     the kept bits right by s_delta and rounds with the bit
+--     shifted out at the result's own LSB position. Values below
+--     half the smallest subnormal give signed zero. The largest
+--     subnormal can round up to the smallest normal (that carry is
+--     decided in proc_make_char_test, one stage early).
+--     Known limit: a subnormal input (exponent field 0) is
+--     processed as if it had an implicit 1. The result is still
+--     correct (+-0) whenever 2**(g_din_exp - 1) - 2**(g_dout_exp -
+--     1) > g_dout_mant, which holds for every standard format
+--     pair; for smaller exponent pairs (for example 4/8 -> 3/4)
+--     the result can be wrong.
 --
 --   IEEE special inputs (NOT preserved):
 --     NaN and +-inf are processed by the same arithmetic data path
@@ -116,11 +160,12 @@ end lm_math_fpu_to_fpu;
 architecture a_rtl of lm_math_fpu_to_fpu is
 
   -- supported configurations: both input fields strictly grow, or both
-  -- strictly shrink. The large-to-small path additionally indexes
-  -- s_mant_in(g_din_mant - g_dout_mant - 2), so the mantissa must shrink
-  -- by at least 2 bits. Equal sizes and mixed cases (one grows, the
-  -- other shrinks) are NOT implemented and would leave the data path
-  -- undriven.
+  -- strictly shrink. In the large-to-small direction the mantissa must
+  -- shrink by at least 2 bits; the rounding only reads the guard bit
+  -- s_mant_in(g_din_mant - g_dout_mant - 1), but the 2-bit minimum is
+  -- kept as the supported range of this release. Equal sizes and mixed
+  -- cases (one grows, the other shrinks) are NOT implemented and would
+  -- leave the data path undriven.
   constant C_SHAPE_OK : boolean :=
     (g_din_exp < g_dout_exp and g_din_mant < g_dout_mant)
     or (g_din_exp > g_dout_exp and g_din_mant >= g_dout_mant + 2);
@@ -247,22 +292,46 @@ begin
     -- bias-correction term -C_DELTA_BIAS = C_BIAS_IN - C_BIAS_OUT is a strictly
     -- positive natural and can be used directly with unsigned arithmetic.
     constant C_BIAS_DOWN : natural := C_BIAS_IN - C_BIAS_OUT;
+    --* guard bit: the first mantissa bit dropped by the narrowing
+    constant C_GUARD     : natural := g_din_mant - g_dout_mant - 1;
+    constant C_KEPT_ONES : unsigned(g_dout_mant - 1 downto 0) := (others => '1');
     -- 3-cycle dv shift register, initialized to avoid 'U' propagation
     signal s_dv_sr : std_logic_vector(2 downto 0) := (others => '0');
+    --* the kept mantissa bits are all ones: a round-up wraps them to 0
+    signal s_kept_ones : std_logic;
+    --* round-up of a normal result carries into the exponent
+    signal s_rnd_carry : std_logic;
   begin
+    s_kept_ones <= '1' when f_resize_right(s_mant_in, g_dout_mant) = C_KEPT_ONES
+                   else '0';
+    s_rnd_carry <= s_mant_in(C_GUARD) and s_kept_ones;
+
     proc_make_char_test : process(clk_i)
     begin
       if rising_edge(clk_i) then
         if to_integer(s_car_in) > C_MAX_CAR_OUT + C_BIAS_DOWN then
           -- overflow: s_delta is not consumed in this case, but drive it
-          -- explicitly so synthesis does not infer a latch.
+          -- explicitly so synthesis does not infer a latch. The rounding
+          -- carry is not added here: the exponent is already all ones.
           s_car_test_2 <= (others => '1');
           s_delta      <= (others => '0');
         elsif C_BIAS_DOWN < to_integer(s_car_in) then
-          s_car_test_2 <= s_car_in - C_BIAS_DOWN;
+          -- normal result. The carry of a round-up moves it to the next
+          -- binade; from C_MAX_CAR_OUT it gives the all-ones exponent,
+          -- and with the wrapped zero mantissa that is +-inf.
+          s_car_test_2 <= s_car_in - C_BIAS_DOWN + unsigned'("" & s_rnd_carry);
           s_delta      <= (others => '0');
         else
-          s_car_test_2 <= (others => '0');
+          -- subnormal result. At shift 0 (s_car_in = C_BIAS_DOWN) the
+          -- result is '1' & kept bits without their LSB, and that LSB is
+          -- the bit rounded with in proc_make_out: all-ones kept bits
+          -- round up to the smallest normal. Deciding that carry here
+          -- keeps it off the proc_make_out shifter path.
+          if to_integer(s_car_in) = C_BIAS_DOWN then
+            s_car_test_2 <= resize(unsigned'("" & s_kept_ones), g_din_exp);
+          else
+            s_car_test_2 <= (others => '0');
+          end if;
           s_delta      <= resize(to_unsigned(C_BIAS_DOWN, g_din_exp) - s_car_in,
                                  s_delta'length);
         end if;
@@ -275,7 +344,10 @@ begin
         if to_integer(s_car_in) > C_MAX_CAR_OUT + C_BIAS_IN - C_BIAS_OUT then
           s_mant_test <= (others => '0');
         elsif -C_DELTA_BIAS < to_integer(s_car_in) then
-          if s_mant_in(g_din_mant - g_dout_mant - 2) = '0' then
+          -- round to nearest, ties away from zero: the guard bit decides.
+          -- All-ones kept bits wrap to 0; proc_make_char_test adds the
+          -- carry to the exponent.
+          if s_mant_in(C_GUARD) = '0' then
             s_mant_test <= f_resize_right(s_mant_in, g_dout_mant);
           else
             s_mant_test <= f_resize_right(s_mant_in, g_dout_mant) + 1;
@@ -287,20 +359,23 @@ begin
     end process proc_make_mantissa_test;
 
     proc_make_out : process(clk_i)
+      --* implicit 1 and kept bits shifted into the subnormal position;
+      --  bit 0 is the guard bit of the subnormal result
+      variable v_sub : unsigned(g_dout_mant downto 0);
     begin
       if rising_edge(clk_i) then
         s_sign_out <= s_sign_d;
         s_car_out  <= resize(s_car_test_2, g_dout_exp);
         if -C_DELTA_BIAS < to_integer(s_car_in_d) then
           s_mant_out <= s_mant_test;
-        elsif to_integer(s_delta) < g_dout_mant then
-          if s_mant_test(0) = '0' then
-            s_mant_out <= shift_right('1' & s_mant_test(g_dout_mant - 1 downto 1),
-                                      to_integer(s_delta));
-          else
-            s_mant_out <= shift_right('1' & s_mant_test(g_dout_mant - 1 downto 1),
-                                      to_integer(s_delta)) + 1;
-          end if;
+        elsif to_integer(s_delta) <= g_dout_mant then
+          -- subnormal result, rounded to nearest, ties away from zero.
+          -- At s_delta = g_dout_mant only the implicit 1 is left, as the
+          -- guard bit: half the smallest subnormal rounds up to it. The
+          -- largest subnormal wraps to 0 here and proc_make_char_test
+          -- has already set the exponent of the smallest normal.
+          v_sub      := shift_right('1' & s_mant_test, to_integer(s_delta));
+          s_mant_out <= v_sub(g_dout_mant downto 1) + unsigned'("" & v_sub(0));
         else
           s_mant_out <= (others => '0');
         end if;

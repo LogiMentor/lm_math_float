@@ -43,12 +43,16 @@ The runner analyzes sources, analyzes and elaborates each testbench, runs the
 simulation, and reports a failed testbench instead of surfacing a Python
 traceback when a GHDL phase fails.
 
-QuestaSim / ModelSim scripts are also provided under `sim/questasim/`:
+QuestaSim / ModelSim scripts are also provided under `sim/questasim/`. The
+gating run is:
 
 ```sh
-cd sim/questasim
-vsim -c -do "do run_all.do; quit -f"
+python3 scripts/run_questa_tests.py
 ```
+
+It starts vsim in `build/questasim`, runs `sim/questasim/run_all.do`, and
+exits non-zero unless every run listed in `scripts/run_ghdl_tests.py`
+passes. It is a local check, not part of CI.
 
 Local FPGA synthesis and timing summaries can be collected with:
 

@@ -40,16 +40,19 @@ Each TB also has its own `run_tb_<name>.do` for focused debug.
 | `tb_lm_math_fix_to_fpu`     | PASS | 58 | 2 (signed + unsigned) | 29 codes × 2: corner patterns, full leading-zero ladder on BOTH DUTs (every LZ count from 0 to 17, where signed DUT counts on `abs(code)` and unsigned DUT counts on the raw pattern), alternating bit patterns; unsigned never produces sign='1' |
 | `tb_lm_math_fpu_to_fix`     | PASS | 60 | 2 (Q3.13 signed + UQ3.13) | 14 in-range × 2 (±2 LSB, incl. ±2.0, ±3.99), 4 overflow exact match, 7 sub-LSB / denormal exact match (0.4·LSB and 0.6·LSB bracket the RTN decision), 4 overflow-path specials (+inf / -inf / +NaN / -NaN) and 1 sign-zero raw pattern (-0.0 driven as slv since VHDL `real` collapses it to +0.0) |
 | `tb_lm_math_fpu_to_fpu`     | PASS | 100 | 3 (l2s + s2l + bit-exact l2s) | 10 l2s normals + 3 boundary + 6 s2l-denormal × 2 + 3 special, 10 s2l normals + 6 s2l-denormal (single denormal → double normal, exercises gen_small_to_large's shift-and-rebias + ±0 zero-detect leg), 31 bit-exact l2s rounding cases × 2 signs (guard bit, carry into the next binade and into ±inf, subnormal results) |
-| `tb_lm_math_fpu_to_fpu_s2l` | PASS | 44 | 1 (generic-sized s2l) | 22 bit-exact small-to-large cases × 2 signs at half → single by default: 4 normals, 14 subnormal inputs across the leading-zero range (single bit and bit plus ones), signed zero, and the documented 1.x mapping of ±inf / NaN inputs to large finite values |
+| `tb_lm_math_fpu_to_fpu_s2l` | PASS | 132 | 1 (generic-sized s2l), 3 runs | 3 runs of 44 checks: half → single (default), 4/6 → 5/20 (exponent subtraction wider than `g_dout_exp`) and 11/52 → 15/112 (`g_dout_mant` > 64). Each run: 22 bit-exact small-to-large cases × 2 signs: 4 normals, 14 subnormal inputs across the leading-zero range (single bit and bit plus ones), signed zero, and the documented 1.x mapping of ±inf / NaN inputs to large finite values |
 | `tb_lm_math_fpu_rounding`   | PASS | 56 | 4 (one per mode) | 14 vectors × 4 modes (ZERO / NEAREST / INF / NEGINF). Full (sign × guard) matrix on the normal path, mantissa-overflow exponent bump on both signs, denormal-becoming-normal on guard=11 and guard=10 for both signs |
 | `tb_lm_math_latency`        | PASS | 26 | 26 | Latency of every core measured from the RTL and compared with the `lm_math_float_pkg` latency functions: sum ×2, prod ×4 (`g_pipe_stages` 2/3/5/8), div ×5 (incl. `g_chunk_size` 1 and > `g_data_mant`), div2, mult_cmplx ×4 (both architectures), fix_to_fpu ×2, to_fix ×3 (every branch), to_fpu ×2 (both branches), rounding, plus sqrt normal/special against the README values |
-| **Total**                   | **PASS** | **862** | — | — |
+| **Total**                   | **PASS** | **950** (17 TBs, 19 runs) | — | — |
 
 ## How to read the table
 
 * **Status** — `PASS` means the TB is self-checking and terminates with
   `TEST PASSED`. There are no smoke-only TBs left in the library.
-* **Checks** — number of independent equality assertions per run. Each
+* **Checks** — number of independent equality assertions, summed over
+  the TB's runs. Every TB runs once with its default generics, except
+  `tb_lm_math_fpu_to_fpu_s2l`, which also runs with two generic overrides
+  (3 runs of 44 checks). The suite is 17 testbenches and 19 runs. Each
   assertion compares one DUT output (typically `dout_o`, `error_o`, or
   `dv_o`) against a value computed in the TB.
 * **DUTs** — how many instances of the module are exercised in parallel.
@@ -626,11 +629,27 @@ from raw fields, the expected output is built from fields too, and
   the exponent is shifted by `C_DELTA_BIAS` and the output is a large
   finite value, with the mantissa passed through.
 
+The regression runs the bench three times (132 checks), registered in
+`scripts/run_ghdl_tests.py` (`GENERIC_RUNS`), `run_all.do` and
+`run_tb_lm_math_fpu_to_fpu_s2l.do`:
+
+* half → single, 5/10 → 8/23 (the default generics);
+* 4/6 → 5/20: `f_ceil_log2(g_dout_mant) + 1 = 6` is wider than
+  `g_dout_exp = 5`, so the exponent subtraction in `gen_small_to_large`
+  runs in `C_CAR_W = 6` bits and is resized to 5. The default format
+  does not reach that case;
+* double → quad, 11/52 → 15/112: `g_dout_mant` > 64.
+
 On the RTL before the fix of "lm_math_fpu_to_fpu: small-to-large fails a
 bound check unless g_dout_mant is 33 to 64 and g_dout_exp is at least 7"
-the bench stops at the start of simulation (time 0) with a bound-check
-failure at the `s_shift` assignment, before any check runs; at single →
-double, a format that worked before, it passes 44/44 on both RTLs.
+all three runs stop at the start of simulation (time 0) with a
+bound-check failure at the `s_shift` assignment, before any check runs;
+at single → double, a format that worked before, the bench passes 44/44
+on both RTLs. With only the exponent subtraction reverted to
+`s_car_test_1 - s_shift`, the 4/6 → 5/20 run stops with a bound-check
+failure at that assignment while the other two pass, so that run is the
+one that guards the subtraction width. With only `s_shift` reverted to a
+fixed 7 bits, all three runs stop at the `s_shift` assignment.
 
 Validity range: `g_sx_din_exp >= 2`,
 `g_sx_din_exp < g_sx_dout_exp <= 30`,

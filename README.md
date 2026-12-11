@@ -178,7 +178,9 @@ repository root or under source/script/documentation directories.
 
 ## Verification Status
 
-The suite contains 17 self-checking testbenches with 862 documented checks.
+The suite contains 17 self-checking testbenches, run as 19 simulations
+(`tb_lm_math_fpu_to_fpu_s2l` runs at three formats), with 950 documented
+checks.
 Coverage includes direct helper regressions, normal arithmetic, selected IEEE
 special encodings, subnormal and flush-to-zero behavior, conversion
 boundaries, complex-product architectures, mid-stream reset tests for the

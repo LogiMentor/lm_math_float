@@ -37,6 +37,14 @@
 --              C_DELTA_BIAS = 2**(g_sx_dout_exp - 1) - 2**(g_sx_din_exp
 --              - 1) is the output bias minus the input bias.
 --
+--              The regression runs this bench at three formats
+--              (scripts/run_ghdl_tests.py GENERIC_RUNS, run_all.do and
+--              run_tb_lm_math_fpu_to_fpu_s2l.do): the default 5/10 ->
+--              8/23; 4/6 -> 5/20, where f_ceil_log2(g_dout_mant) + 1 is
+--              wider than g_dout_exp, so the module's exponent
+--              subtraction runs wider than the output field; and
+--              11/52 -> 15/112, with g_dout_mant > 64.
+--
 --              Validity range: g_sx_din_exp >= 2, g_sx_din_exp <
 --              g_sx_dout_exp <= 30, 2 <= g_sx_din_mant <
 --              g_sx_dout_mant, and g_sx_din_mant <= C_DELTA_BIAS. The

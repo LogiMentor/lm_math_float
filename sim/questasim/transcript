@@ -1,0 +1,23 @@
+# do run_tb_lm_math_fpu_to_fpu.do
+# C:/mtitcl/vsim
+# C:/
+# C:/src
+# C:/sim
+# C:/build/questasim
+# reading modelsim.ini
+# QuestaSim-64 vmap 2021.1 Lib Mapping Utility 2021.01 Jan 19 2021
+# vmap lm_math_float_lib lm_math_float_lib 
+# Modifying modelsim.ini
+# QuestaSim-64 vcom 2021.1 Compiler 2021.01 Jan 19 2021
+# Start time: 10:18:33 on Dec 11,2026
+# vcom -2008 -work lm_math_float_lib C:/src/lm_math_float_pkg.vhd 
+# ** Error: (vcom-7) Failed to open design unit file "C:/src/lm_math_float_pkg.vhd" in read mode.
+# No such file or directory. (errno = ENOENT)
+# End time: 10:18:33 on Dec 11,2026, Elapsed time: 0:00:00
+# Errors: 1, Warnings: 0
+# ** Error: C:/questasim64_2021.1/win64/vcom failed.
+# Error in macro ./compile_lib.do line 27
+# C:/questasim64_2021.1/win64/vcom failed.
+#     while executing
+# "vcom -2008 -work lm_math_float_lib $SRC/lm_math_float_pkg.vhd"
+# quit -f

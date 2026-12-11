@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Logimentor
+
+"""Run the QuestaSim regression (sim/questasim/run_all.do) as a gating check.
+
+vsim starts in build/questasim with its transcript at
+build/questasim/transcript, so every build product stays under build/. The
+expected runs are the testbenches and generic runs listed in
+scripts/run_ghdl_tests.py; the script exits non-zero unless each of them, and
+nothing else, ends with TEST PASSED and no TEST FAILED.
+
+The license is taken from the environment as set up for the QuestaSim
+edition in use (for example SALT_LICENSE_SERVER or LM_LICENSE_FILE).
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True  # keep scripts/ free of __pycache__
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from run_ghdl_tests import GENERIC_RUNS, TB_LIST  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+BUILD = ROOT / "build" / "questasim"
+RUN_ALL = ROOT / "sim" / "questasim" / "run_all.do"
+
+# Folders searched under --questa-dir, in order.
+QUESTA_SUBDIRS = (
+    "",
+    "bin",
+    "win64",
+    "win32",
+    "linux_x86_64",
+    "linux",
+    "questasim/bin",
+    "questasim/win64",
+    "questasim/linux_x86_64",
+    "questa_fse/bin",
+    "questa_fse/win64",
+    "questa_fse/linux_x86_64",
+)
+
+LICENSE_VARIABLES = ("SALT_LICENSE_SERVER", "LM_LICENSE_FILE", "MGLS_LICENSE_FILE")
+
+RUN_MARKER = re.compile(r"^== Running (.+?)\s*$")
+END_MARKER = "run_all.do: finished"
+PASSED = re.compile(r"TEST PASSED: ([0-9]+)")
+
+
+def host_is_windows() -> bool:
+    return platform.system().lower().startswith("win")
+
+
+def vsim_names() -> tuple[str, ...]:
+    # Windows cannot start an extensionless launcher.
+    return ("vsim.exe",) if host_is_windows() else ("vsim",)
+
+
+def resolve_vsim(vsim: str, questa_dir: str) -> Path | None:
+    if vsim:
+        path = Path(vsim)
+        if path.is_file():
+            return path.resolve()
+        found = shutil.which(vsim)
+        return Path(found) if found else None
+    if questa_dir:
+        root = Path(questa_dir)
+        for subdir in QUESTA_SUBDIRS:
+            for name in vsim_names():
+                candidate = root / subdir / name if subdir else root / name
+                if candidate.is_file():
+                    return candidate.resolve()
+        return None
+    for name in vsim_names():
+        found = shutil.which(name)
+        if found:
+            return Path(found)
+    return None
+
+
+def expected_runs() -> list[str]:
+    """Run labels as run_all.do prints them after '== Running '."""
+    runs = list(TB_LIST)
+    for tb, _label, generics in GENERIC_RUNS:
+        runs.append(" ".join([tb, *(f"-g{generic}" for generic in generics)]))
+    return runs
+
+
+def split_runs(output: str) -> tuple[list[str], dict[str, list[str]]]:
+    """Return the text before the first run, and each run's lines by label."""
+    preamble: list[str] = []
+    runs: dict[str, list[str]] = {}
+    current: list[str] | None = None
+    for line in output.splitlines():
+        match = RUN_MARKER.match(line.strip())
+        if match:
+            label = " ".join(match.group(1).split())
+            current = runs.setdefault(label, [])
+            continue
+        if END_MARKER in line:
+            current = None
+            continue
+        if current is None:
+            preamble.append(line)
+        else:
+            current.append(line)
+    return preamble, runs
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument(
+        "--questa-dir",
+        default=os.environ.get("LM_QUESTA_DIR", ""),
+        help="QuestaSim / ModelSim install or bin directory (default: LM_QUESTA_DIR, then PATH)",
+    )
+    parser.add_argument(
+        "--vsim",
+        default=os.environ.get("LM_QUESTA_VSIM", ""),
+        help="vsim executable path or name; overrides --questa-dir (default: LM_QUESTA_VSIM)",
+    )
+    parser.add_argument(
+        "--keep-build",
+        action="store_true",
+        help="Keep build/questasim instead of starting from an empty folder",
+    )
+    args = parser.parse_args()
+
+    vsim = resolve_vsim(args.vsim, args.questa_dir)
+    if vsim is None:
+        print("error: vsim was not found; use --questa-dir, --vsim or PATH", file=sys.stderr)
+        return 127
+    if not any(os.environ.get(name) for name in LICENSE_VARIABLES):
+        print(
+            "note: none of " + ", ".join(LICENSE_VARIABLES) + " is set; vsim uses its own license defaults",
+            flush=True,
+        )
+
+    if BUILD.exists() and not args.keep_build:
+        shutil.rmtree(BUILD)
+    BUILD.mkdir(parents=True, exist_ok=True)
+
+    command = [
+        str(vsim),
+        "-c",
+        "-l",
+        (BUILD / "transcript").as_posix(),
+        "-do",
+        f"do {{{RUN_ALL.as_posix()}}}",
+        "-do",
+        "quit -f",
+    ]
+    print("+ " + " ".join(command), flush=True)
+    lines: list[str] = []
+    proc = subprocess.Popen(
+        command,
+        cwd=BUILD,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        errors="replace",
+    )
+    assert proc.stdout is not None
+    for line in proc.stdout:
+        sys.stdout.write(line)
+        lines.append(line)
+    rc = proc.wait()
+    output = "".join(lines)
+    (BUILD / "vsim_stdout.log").write_text(output, encoding="utf-8")
+
+    preamble, runs = split_runs(output)
+    expected = expected_runs()
+    failed: list[str] = []
+    checks = 0
+    print("=" * 72)
+    for label in expected:
+        body = runs.get(label)
+        if body is None:
+            failed.append(f"{label}: not run")
+            continue
+        text = "\n".join(body)
+        passed = PASSED.search(text)
+        if passed and "TEST FAILED" not in text:
+            checks += int(passed.group(1))
+            print(f"PASS {label}: {passed.group(1)} checks")
+        else:
+            reason = "TEST FAILED marker found" if "TEST FAILED" in text else "missing TEST PASSED marker"
+            failed.append(f"{label}: {reason}")
+            print(f"FAIL {label}: {reason}")
+    for label in runs:
+        if label not in expected:
+            failed.append(f"{label}: not listed in scripts/run_ghdl_tests.py")
+    if any("** Error" in line for line in preamble):
+        failed.append("library compilation reported errors (see build/questasim/transcript)")
+    if rc != 0:
+        failed.append(f"vsim exited with code {rc}")
+
+    if failed:
+        print("QuestaSim regression failed:")
+        for item in failed:
+            print(f"  - {item}")
+        return 1
+    print(f"QuestaSim regression passed: {len(TB_LIST)} testbenches, {len(expected)} runs, {checks} checks.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

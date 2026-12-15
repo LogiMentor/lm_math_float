@@ -222,17 +222,21 @@ def main() -> int:
 
     # A failure here does not stop the run: the VHDL-2008 regression below
     # still executes, and the exit code reports both.
-    failed = [(src, "not listed in SRC_FILES") for src in unlisted_sources()]
+    unlisted = unlisted_sources()
+    failed = [(src, "not listed in SRC_FILES") for src in unlisted]
 
     print("=" * 72)
     print("Checking src/ as VHDL-93")
     print("=" * 72)
     rejected = check_vhdl93(args.ghdl)
     failed.extend(rejected)
-    print(
-        f"VHDL-93 check {'failed' if rejected else 'passed'}: "
-        f"{len(SRC_FILES) - len(rejected)} of {len(SRC_FILES)} source files analyzed."
+    status = (
+        f"VHDL-93 check {'failed' if rejected or unlisted else 'passed'}: "
+        f"{len(SRC_FILES) - len(rejected)} of {len(SRC_FILES)} source files analyzed"
     )
+    if unlisted:
+        status += f"; not listed in SRC_FILES: {', '.join(unlisted)}"
+    print(status)
 
     ok, reason = analyze_sources(args.ghdl)
     if not ok:

@@ -320,7 +320,7 @@ begin
     end process;
   end generate gen_sign;
 
-  gen_error : for i in 0 to s_error'length - 2 generate
+  gen_error : for i in 0 to s_error'high - 1 generate
     process(clk_i)
     begin
       if rising_edge(clk_i) then
@@ -333,7 +333,7 @@ begin
     end process;
   end generate gen_error;
 
-  gen_error_x : for i in 0 to s_error_x'length - 2 generate
+  gen_error_x : for i in 0 to s_error_x'high - 1 generate
     process(clk_i)
     begin
       if rising_edge(clk_i) then

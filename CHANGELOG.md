@@ -120,6 +120,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `lm_math_fpu_to_fpu` were also off by one) and the approximate figures in
   `lm_math_fpu_div` and `lm_math_fpu_sqrt`. Comment-only; no RTL change.
 
+### Changed
+
+- The synthesizable sources in `src/` are now VHDL-93, the standard most
+  widely supported by synthesis tools, and still compile as VHDL-2008. The
+  testbenches in `sim/` stay VHDL-2008. Two constructs changed, with no
+  change in behavior, ports, generics or latency: the `else generate` in
+  `lm_math_fi_mult` is now a second if-generate with the complementary
+  condition (a flow that reads the sources as VHDL-93 stopped there), and
+  two generate ranges in `lm_math_fpu_div` end at `'high - 1` instead of
+  `'length - 2`, which strict VHDL-93 does not allow as a bound. Resolves
+  "lm_math_fi_mult: else-generate requires VHDL-2008, so VHDL-93 synthesis
+  flows reject the library".
+- `scripts/run_ghdl_tests.py`, and so CI, also analyzes every file in `src/`
+  with `--std=93` (in `build/ghdl93`) and fails if a file is rejected or is
+  missing from `SRC_FILES`. The VHDL-2008 regression is unchanged and runs
+  even when this check fails.
+
 ## [1.0.0] - 2026
 
 Initial public release of the self-contained VHDL-2008 floating-point

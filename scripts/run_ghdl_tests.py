@@ -2,7 +2,12 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Logimentor
 
-"""Compile and run the self-checking VHDL testbenches with GHDL."""
+"""Compile and run the self-checking VHDL testbenches with GHDL.
+
+The sources in src/ must be VHDL-93: every file is first analyzed with
+--std=93. The testbenches are VHDL-2008, so the regression itself compiles
+everything with --std=08.
+"""
 
 from __future__ import annotations
 
@@ -15,6 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build" / "ghdl"
+BUILD_93 = ROOT / "build" / "ghdl93"
 
 SRC_FILES = [
     "src/lm_math_float_pkg.vhd",
@@ -71,12 +77,12 @@ GENERIC_RUNS = [
 ]
 
 
-def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+def run(cmd: list[str], cwd: Path = BUILD) -> subprocess.CompletedProcess[str]:
     printable = " ".join(cmd)
     print(f"+ {printable}", flush=True)
     result = subprocess.run(
         cmd,
-        cwd=BUILD,
+        cwd=cwd,
         text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -85,6 +91,47 @@ def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         sys.stdout.write(result.stdout)
         sys.stdout.flush()
     return result
+
+
+def unlisted_sources() -> list[str]:
+    """Return the VHDL files under src/ that SRC_FILES does not list."""
+    found = {
+        path.relative_to(ROOT).as_posix()
+        for path in (ROOT / "src").rglob("*")
+        if path.suffix.lower() in {".vhd", ".vhdl"}
+    }
+    return sorted(found - set(SRC_FILES))
+
+
+def check_vhdl93(ghdl: str) -> list[tuple[str, str]]:
+    """Analyze every source as strict VHDL-93 and return all the failures.
+
+    The check does not stop at the first rejected file, so files that fail
+    only because they depend on a rejected one are listed as well.
+    """
+    BUILD_93.mkdir(parents=True, exist_ok=True)
+    failed: list[tuple[str, str]] = []
+    for src in SRC_FILES:
+        result = run(
+            [
+                ghdl,
+                "-a",
+                "--std=93",
+                "--work=lm_math_float_lib",
+                f"--workdir={BUILD_93}",
+                str(ROOT / src),
+            ],
+            cwd=BUILD_93,
+        )
+        if result.returncode != 0:
+            failed.append((src, "VHDL-93 analysis failed"))
+    return failed
+
+
+def print_failures(failed: list[tuple[str, str]]) -> None:
+    print("GHDL regression failed:")
+    for name, reason in failed:
+        print(f"  - {name}: {reason}")
 
 
 def analyze_sources(ghdl: str) -> tuple[bool, str]:
@@ -161,7 +208,7 @@ def main() -> int:
     parser.add_argument(
         "--keep-build",
         action="store_true",
-        help="Keep build/ghdl instead of starting from a clean work library",
+        help="Keep build/ghdl and build/ghdl93 instead of starting from clean work libraries",
     )
     args = parser.parse_args()
 
@@ -169,15 +216,30 @@ def main() -> int:
         print(f"error: '{args.ghdl}' was not found on PATH", file=sys.stderr)
         return 127
 
-    if BUILD.exists() and not args.keep_build:
-        shutil.rmtree(BUILD)
+    for build_dir in (BUILD, BUILD_93):
+        if build_dir.exists() and not args.keep_build:
+            shutil.rmtree(build_dir)
+
+    # A failure here does not stop the run: the VHDL-2008 regression below
+    # still executes, and the exit code reports both.
+    failed = [(src, "not listed in SRC_FILES") for src in unlisted_sources()]
+
+    print("=" * 72)
+    print("Checking src/ as VHDL-93")
+    print("=" * 72)
+    rejected = check_vhdl93(args.ghdl)
+    failed.extend(rejected)
+    print(
+        f"VHDL-93 check {'failed' if rejected else 'passed'}: "
+        f"{len(SRC_FILES) - len(rejected)} of {len(SRC_FILES)} source files analyzed."
+    )
 
     ok, reason = analyze_sources(args.ghdl)
     if not ok:
-        print(f"GHDL regression failed: {reason}")
+        failed.append(("src/", reason))
+        print_failures(failed)
         return 1
 
-    failed: list[tuple[str, str]] = []
     for tb in TB_LIST:
         print("=" * 72)
         print(f"Running {tb}")
@@ -196,9 +258,7 @@ def main() -> int:
             failed.append((name, reason))
 
     if failed:
-        print("GHDL regression failed:")
-        for tb, reason in failed:
-            print(f"  - {tb}: {reason}")
+        print_failures(failed)
         return 1
 
     print(

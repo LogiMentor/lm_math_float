@@ -39,7 +39,10 @@ The primary open-source regression entry point is:
 python3 scripts/run_ghdl_tests.py
 ```
 
-The runner analyzes sources, analyzes and elaborates each testbench, runs the
+The runner first analyzes every file in `src/` as VHDL-93 (`--std=93`), the
+standard the synthesizable sources must meet, and fails the run if one is
+rejected or is missing from its source list. It then compiles everything as
+VHDL-2008: it analyzes sources, analyzes and elaborates each testbench, runs the
 simulation, and reports a failed testbench instead of surfacing a Python
 traceback when a GHDL phase fails.
 
@@ -71,7 +74,8 @@ The CI workflow runs two jobs:
 - repository hygiene checks for license metadata, SPDX headers, forbidden
   local path markers, generated output placement, branch names, and commit
   messages;
-- the full GHDL self-checking regression, followed by the same output
+- the VHDL-93 check of `src/` and the full GHDL self-checking regression
+  (`scripts/run_ghdl_tests.py`), followed by the same output
   placement check on the post-regression workspace.
 
 The same hygiene script is available locally:

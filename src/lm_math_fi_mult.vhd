@@ -69,19 +69,22 @@ begin
   -- index past the unsigned vector's left), which is an elaboration-
   -- time error in most simulators / synthesis tools -- the analyzer
   -- gives up before any concurrent assertion gets a chance to run.
-  -- Guard the slice with a static if-generate so the invalid branch
-  -- is never elaborated at all; the else branch carries an
-  -- assert-false plus a safe default driver to keep dout_o defined.
+  -- Guard the slice with a static if-generate so the invalid slice
+  -- is never elaborated at all; the complementary if-generate carries
+  -- an assert-false plus a safe default driver to keep dout_o defined.
+  -- Two if-generates because else-generate is not VHDL-93.
   gen_dout : if g_dout_w <= C_FULL_W generate
     -- right-aligned truncation: keep the g_dout_w least significant bits
     dout_o <= std_logic_vector(s_pipe(g_pipe_stages)(g_dout_w - 1 downto 0));
-  else generate
+  end generate gen_dout;
+
+  gen_dout_invalid : if g_dout_w > C_FULL_W generate
     assert false
       report "lm_math_fi_mult: g_dout_w (" & integer'image(g_dout_w)
              & ") must be <= g_din_a_w + g_din_b_w ("
              & integer'image(C_FULL_W) & ")."
       severity failure;
     dout_o <= (others => '0');
-  end generate;
+  end generate gen_dout_invalid;
 
 end a_rtl;

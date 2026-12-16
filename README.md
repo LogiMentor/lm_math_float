@@ -3,7 +3,7 @@
 
 # lm_math_float
 
-`lm_math_float` is a self-contained VHDL-2008 library of floating-point
+`lm_math_float` is a self-contained VHDL library of floating-point
 arithmetic primitives with parametric exponent and mantissa widths. The
 library uses a compact custom encoding compatible with the field convention
 used by `ieee.float_pkg`:
@@ -11,6 +11,10 @@ used by `ieee.float_pkg`:
 ```text
 [ sign(1) | exponent(g_data_exp) | mantissa(g_data_mant) ]
 ```
+
+The synthesizable sources in `src/` are VHDL-93, the standard most widely
+supported by synthesis tools, and also compile as VHDL-2008. The testbenches
+in `sim/` are VHDL-2008. The GHDL regression checks both, locally and in CI.
 
 All synthesizable sources compile into `lm_math_float_lib`. Verification
 testbenches compile into `work` and are self-checking: each bench reports

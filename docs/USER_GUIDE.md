@@ -101,7 +101,10 @@ lm_math_fpu_to_fpu.vhd
 lm_math_fpu_mult_cmplx.vhd
 ```
 
-All files should be analyzed as VHDL-2008 into `lm_math_float_lib`.
+Analyze all of these files into `lm_math_float_lib`. They are VHDL-93 and also
+compile as VHDL-2008, so either tool setting works. The testbenches in `sim/`
+use `ieee.float_pkg` and must be analyzed as VHDL-2008, together with a
+VHDL-2008 build of the library.
 
 ## GHDL Regression
 
@@ -113,10 +116,16 @@ python3 scripts/run_ghdl_tests.py
 
 The script:
 
-1. Creates `build/ghdl`.
-2. Analyzes all sources into `lm_math_float_lib`.
-3. Analyzes, elaborates, and runs every testbench.
-4. Requires a `TEST PASSED` marker from every bench.
+1. Creates `build/ghdl93` and `build/ghdl`.
+2. Checks that every VHDL file in `src/` is in its source list.
+3. Analyzes every source as VHDL-93 (`--std=93`) in `build/ghdl93`.
+4. Analyzes all sources as VHDL-2008 into `lm_math_float_lib` in `build/ghdl`.
+5. Analyzes, elaborates, and runs every testbench as VHDL-2008.
+6. Requires a `TEST PASSED` marker from every bench.
+
+A source that is missing from the list or is not valid VHDL-93 fails the run
+(exit code 1). The VHDL-2008 regression still runs, so one run reports both
+results.
 
 Useful options:
 
@@ -130,8 +139,9 @@ The testbenches finish with a passive `wait`, so the runner uses a stop time
 and checks the pass marker in the simulator output.
 
 All GHDL work files, elaboration outputs, and temporary executables are kept
-under `build/ghdl`, which is ignored by git. The repository root should remain
-free of generated simulator files after a normal regression run.
+under `build/ghdl` and `build/ghdl93`, which are ignored by git. The
+repository root should remain free of generated simulator files after a normal
+regression run.
 
 The regression matrix covers every public source module directly. See
 [`REGRESSION_COVERAGE.md`](REGRESSION_COVERAGE.md) for the module-to-test
@@ -285,7 +295,7 @@ The GitHub Actions workflow runs two jobs:
 | Job | Purpose |
 |---|---|
 | `repo-hygiene` | Verifies license/header/content/history/output hygiene. |
-| `ghdl-regression` | Installs GHDL, runs all self-checking benches, then checks that generated files stayed under `build/`. |
+| `ghdl-regression` | Installs GHDL, checks that `src/` is VHDL-93, runs all self-checking benches, then checks that generated files stayed under `build/`. |
 
 The CI is intentionally simulator-open-source-first. QuestaSim scripts remain
 available for local or licensed runs.

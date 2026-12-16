@@ -4,7 +4,8 @@
 
 """Tests of run_synth_reports.py and run_questa_tests.py with fake tools.
 
-No vendor tool or license is needed. Run: python3 scripts/test_tool_scripts.py
+No vendor tool or license is needed. Run, with unclosed files as errors:
+python3 -W error::ResourceWarning -X dev scripts/test_tool_scripts.py
 Temporary files go to a folder under build/ that is removed at the end.
 """
 
@@ -12,12 +13,14 @@ from __future__ import annotations
 
 import contextlib
 import csv
+import gc
 import io
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+import warnings
 from pathlib import Path
 from unittest import mock
 
@@ -25,6 +28,7 @@ sys.dont_write_bytecode = True  # keep scripts/ free of __pycache__
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import run_questa_tests as questa  # noqa: E402
 import run_synth_reports as synth  # noqa: E402
+import tool_process  # noqa: E402
 
 TOP = "lm_math_fpu_to_fpu"
 TOOL_OPTIONS = {
@@ -56,9 +60,50 @@ UTILIZATION = {
         "| 4LUT | {n} |\n| DFF | 2 |\n| Math | 3 |\n| LSRAM | 4 |\n| uSRAM | 0 |\n",
     ),
 }
+
+
+def vivado_timing(wns: str, period: str = "10.000") -> str:
+    """The parts of a Vivado timing summary report that hold the setup result."""
+    return (
+        "| Design Timing Summary\n| ---------------------\n\n"
+        "    WNS(ns)      TNS(ns)  TNS Failing Endpoints     WPWS(ns)     TPWS(ns)  \n"
+        "    -------      -------  ---------------------     --------     --------  \n"
+        f"     {wns}        0.000                      0        0.020        0.000  \n\n\n"
+        "| Clock Summary\n| -------------\n\n"
+        "Clock  Waveform(ns)       Period(ns)      Frequency(MHz)\n"
+        "-----  ------------       ----------      --------------\n"
+        f"clk_i  {{0.000 5.000}}      {period}          100.000         \n\n"
+    )
+
+
+def quartus_table(title: str, columns: tuple[str, ...], *rows: tuple[str, ...]) -> str:
+    if not rows:
+        return f"---\n; {title} ;\n---\nNo paths to report.\n\n\n"
+    lines = ["+---+", f"; {title}   ;", "+---+", "; " + " ; ".join(columns) + " ;", "+---+"]
+    return "\n".join(lines + ["; " + " ; ".join(row) + " ;" for row in rows] + ["+---+", "", "", ""])
+
+
+def quartus_timing(*corners: tuple[str, str, str, str]) -> str:
+    """A Quartus .sta.rpt. Corner: name, setup slack, Fmax, restricted Fmax ("" for no Fmax table).
+
+    The hold, recovery, removal and pulse width slacks are all smaller than
+    any setup slack used in these tests.
+    """
+    slack = ("Clock", "Slack", "End Point TNS")
+    text = "; Table of Contents ;\n" + "".join(f" 1. {corner[0]} Model Setup Summary\n" for corner in corners)
+    for name, setup, fmax, restricted in corners:
+        if fmax:
+            row = (f"{fmax} MHz", f"{restricted} MHz", "clk_i", "")
+            text += quartus_table(f"{name} Model Fmax Summary", ("Fmax", "Restricted Fmax", "Clock Name", "Note"), row)
+        text += quartus_table(f"{name} Model Setup Summary", slack, *([("clk_i", setup, "0.000")] if setup else []))
+        for check in ("Hold", "Recovery", "Removal", "Minimum Pulse Width"):
+            text += quartus_table(f"{name} Model {check} Summary", slack, ("clk_i", "-99.000", "0.000"))
+    return text
+
+
 TIMING = {
-    "vivado": ("timing.rpt", "Slack : 1.000\nWNS(ns): 1.000\n"),
-    "quartus": (f"{TOP}.sta.rpt", "Fmax 123.45 MHz\n"),
+    "vivado": ("timing.rpt", vivado_timing("1.000")),
+    "quartus": (f"{TOP}.sta.rpt", quartus_timing(("Slow 1100mV 85C", "1.900", "123.45", "123.45"))),
     "diamond": (
         f"impl1/{TOP}_impl1.twr",
         "meets requirements by 1.000ns\n111.111MHz is the maximum frequency\n",
@@ -67,6 +112,13 @@ TIMING = {
         f"project/designer/{TOP}/{TOP}_max_timing_multi_corner.xml",
         "<cell>clk_i</cell><cell>10.000</cell><cell>100.000</cell><cell>1.000</cell>",
     ),
+}
+# Fmax and WNS columns expected from TIMING.
+TIMING_RESULT = {
+    "vivado": ("111.11", "1.00"),
+    "quartus": ("123.45", "1.90"),
+    "diamond": ("111.11", "1.00"),
+    "libero": ("111.11", "1.00"),
 }
 
 
@@ -83,16 +135,34 @@ def fake_tool(folder: Path, name: str, code: str) -> Path:
     body.write_text(code, encoding="utf-8")
     if os.name == "nt":
         launcher = folder / f"{name}.bat"
-        launcher.write_text(f'@"{sys.executable}" "{body}"\n', encoding="utf-8")
+        launcher.write_text(f'@"{sys.executable}" "{body}" %*\n', encoding="utf-8")
     else:
         launcher = folder / name
-        launcher.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{body}"\n', encoding="utf-8")
+        launcher.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{body}" "$@"\n', encoding="utf-8")
         launcher.chmod(0o755)
     return launcher
 
 
+def writer_code(tool: str, luts: int, timing: str | None = None) -> str:
+    """Body of a fake tool that writes its reports; `timing` replaces the timing report's text."""
+    return (
+        "import sys\nfrom pathlib import Path\nsys.dont_write_bytecode = True\n"
+        f"sys.path.insert(0, {str(Path(__file__).resolve().parent)!r})\n"
+        "import test_tool_scripts as tests\n"
+        f"tests.write_reports(Path.cwd(), {tool!r}, luts={luts})\n"
+        + (f"Path({TIMING[tool][0]!r}).write_text({timing!r}, encoding='utf-8')\n" if timing is not None else "")
+    )
+
+
 class ToolScriptTest(unittest.TestCase):
     def setUp(self) -> None:
+        # An error raised while an object is deleted (an unclosed file, with
+        # -W error::ResourceWarning) does not fail a test by itself.
+        ignored: list[str] = []
+        hook = mock.patch.object(sys, "unraisablehook", lambda args: ignored.append(repr(args.exc_value)))
+        hook.start()
+        self.addCleanup(hook.stop)
+        self.addCleanup(lambda: (gc.collect(), self.assertEqual(ignored, [])))
         build = synth.ROOT / "build"
         build.mkdir(exist_ok=True)
         folder = tempfile.TemporaryDirectory(prefix="script_tests_", dir=build)
@@ -100,7 +170,9 @@ class ToolScriptTest(unittest.TestCase):
         self.folder = Path(folder.name)
 
 
-class OldReports(ToolScriptTest):
+class SynthTest(ToolScriptTest):
+    """Runs run_synth_reports.py on a fake tool, for one module."""
+
     def run_synth(self, tool: str, launcher: Path, *options: str) -> tuple[int, dict[str, str], Path]:
         output = self.folder / f"out_{tool}"
         work_dir = synth.tool_work_dir(output, tool, TOP)
@@ -126,8 +198,11 @@ class OldReports(ToolScriptTest):
         with (output / "synthesis_summary.csv").open(encoding="utf-8", newline="") as handle:
             rows = list(csv.DictReader(handle))
         self.assertEqual(len(rows), 1, result.stdout)
+        self.stdout = result.stdout
         return result.returncode, rows[0], work_dir
 
+
+class OldReports(SynthTest):
     def test_tool_that_writes_nothing_never_passes(self) -> None:
         launcher = fake_tool(self.folder, "silent", "raise SystemExit(0)\n")
         for tool in TOOL_OPTIONS:
@@ -142,16 +217,10 @@ class OldReports(ToolScriptTest):
     def test_new_report_is_read_with_keep_build(self) -> None:
         for tool in TOOL_OPTIONS:
             with self.subTest(tool=tool):
-                code = (
-                    "import sys\nfrom pathlib import Path\nsys.dont_write_bytecode = True\n"
-                    f"sys.path.insert(0, {str(Path(__file__).resolve().parent)!r})\n"
-                    "import test_tool_scripts as tests\n"
-                    f"tests.write_reports(Path.cwd(), {tool!r}, luts=222)\n"
-                )
-                launcher = fake_tool(self.folder, f"writer_{tool}", code)
+                launcher = fake_tool(self.folder, f"writer_{tool}", writer_code(tool, luts=222))
                 returncode, row, _work_dir = self.run_synth(tool, launcher, "--keep-build")
                 self.assertEqual((row["status"], row["lut"]), ("pass", "222"))
-                self.assertNotEqual(row["fmax_mhz"], "")
+                self.assertEqual((row["fmax_mhz"], row["wns_ns"]), TIMING_RESULT[tool])
                 self.assertEqual(returncode, 0)
 
     def test_other_files_are_kept(self) -> None:
@@ -165,6 +234,158 @@ class OldReports(ToolScriptTest):
         self.run_synth("vivado", launcher, "--keep-build")
         self.assertTrue(note.is_file())
         self.assertTrue((other_module / UTILIZATION["vivado"][0]).is_file())
+
+
+class Timing(SynthTest):
+    def run_with_timing(self, tool: str, timing: str, extra: str = "") -> tuple[int, dict[str, str]]:
+        launcher = fake_tool(self.folder, f"timing_{tool}", writer_code(tool, 222, timing) + extra)
+        returncode, row, _work_dir = self.run_synth(tool, launcher)
+        return returncode, row
+
+    def test_quartus_worst_corner(self) -> None:
+        # The worst setup slack is in the second corner, the worst Fmax in the
+        # third one, where only the restricted value is the smallest.
+        timing = quartus_timing(
+            ("Slow 1100mV 85C", "4.089", "169.18", "169.18"),
+            ("Slow 1100mV 0C", "3.955", "166.00", "166.00"),
+            ("Slow 1100mV -40C", "4.000", "168.00", "165.43"),
+            ("Fast 1100mV 0C", "6.741", "", ""),
+        )
+        # Quartus also writes the slacks to a summary, first corner first.
+        summary = "Type  : Slow 1100mV 85C Model Setup 'clk_i'\nSlack : 4.089\nTNS   : 0.000\n"
+        extra = f"Path({TOP + '.sta.summary'!r}).write_text({summary!r}, encoding='utf-8')\n"
+        returncode, row = self.run_with_timing("quartus", timing, extra)
+        self.assertEqual((row["status"], row["fmax_mhz"], row["wns_ns"]), ("pass", "165.43", "3.96"))
+        self.assertEqual(returncode, 0)
+
+    def test_quartus_worst_setup_in_a_fast_corner_and_negative(self) -> None:
+        timing = quartus_timing(
+            ("Slow 1100mV 85C", "0.100", "101.01", "101.01"), ("Fast 1100mV 0C", "-0.250", "", "")
+        )
+        _returncode, row = self.run_with_timing("quartus", timing)
+        self.assertEqual((row["fmax_mhz"], row["wns_ns"]), ("101.01", "-0.25"))
+
+    def test_row_without_setup_timing_fails(self) -> None:
+        no_setup = quartus_timing(("Slow 1100mV 85C", "", "", ""), ("Fast 1100mV 0C", "", "", ""))
+        for tool, timing in (("quartus", no_setup), ("vivado", vivado_timing("   NA"))):
+            with self.subTest(tool=tool):
+                returncode, row = self.run_with_timing(tool, timing)
+                self.assertEqual((row["status"], row["fmax_mhz"], row["wns_ns"]), ("fail(no timing)", "", ""))
+                self.assertEqual(returncode, 1)
+
+    def test_only_the_named_report_is_read(self) -> None:
+        noise = "\n".join(
+            ["Fmax 999 MHz", "slack : 77.000", "WNS(ns): 77.000", "LM_SYNTH_METRIC WNS_NS=77.000"]
+        )
+        extra = (
+            f"noise = {noise!r}\nprint(noise)\n"
+            "for name in ('aaa.rpt', 'zzz.log', 'other.sta.rpt', 'sub/timing.rpt'):\n"
+            "    Path(name).parent.mkdir(exist_ok=True)\n"
+            "    Path(name).write_text(noise, encoding='utf-8')\n"
+        )
+        for tool in TOOL_OPTIONS:
+            with self.subTest(tool=tool):
+                _returncode, row = self.run_with_timing(tool, TIMING[tool][1], extra)
+                self.assertEqual((row["status"], row["fmax_mhz"], row["wns_ns"]), ("pass", *TIMING_RESULT[tool]))
+
+    def test_vivado_negative_slack_and_period_from_the_report(self) -> None:
+        _returncode, row = self.run_with_timing("vivado", vivado_timing("-1.000", period="4.000"))
+        self.assertEqual((row["fmax_mhz"], row["wns_ns"]), ("200.00", "-1.00"))
+
+
+class LogFiles(SynthTest):
+    # A tool that writes its own log in the folder it runs in, or at -log, as
+    # Vivado does, and other lines on stdout at the same time.
+    LOGGING_TOOL = (
+        "import sys\n"
+        "name = sys.argv[sys.argv.index('-log') + 1] if '-log' in sys.argv else 'vivado.log'\n"
+        "with open(name, 'w', encoding='utf-8') as log:\n"
+        "    for number in range(200):\n"
+        "        print(f'tool log line {number}', file=log, flush=True)\n"
+        "        print(f'stdout line {number}', flush=True)\n"
+    )
+
+    def test_tool_log_and_captured_output_are_separate(self) -> None:
+        for tool in TOOL_OPTIONS:
+            with self.subTest(tool=tool):
+                code = self.LOGGING_TOOL.replace("vivado.log", f"{tool}.log")
+                _returncode, _row, work_dir = self.run_synth(tool, fake_tool(self.folder, f"log_{tool}", code))
+                tool_log = (work_dir / f"{tool}.log").read_text(encoding="utf-8").splitlines()
+                self.assertEqual(tool_log, [f"tool log line {number}" for number in range(200)])
+                captured = (work_dir / f"{tool}_stdout.log").read_text(encoding="utf-8").splitlines()
+                self.assertEqual(captured[1:], [f"stdout line {number}" for number in range(200)])
+
+    def test_vivado_log_and_journal_are_in_the_work_directory(self) -> None:
+        launcher = fake_tool(self.folder, "arguments", "import sys\nprint('arguments', sys.argv[1:])\n")
+        _returncode, _row, work_dir = self.run_synth("vivado", launcher)
+        for option, name in (("-log", "vivado.log"), ("-journal", "vivado.jou")):
+            self.assertIn(f"{option!r}, {str(work_dir / name)!r}", self.stdout)
+
+    def test_failure_message_names_the_right_file(self) -> None:
+        tool_error = self.LOGGING_TOOL + "raise SystemExit(3)\n"
+        sleeper = self.LOGGING_TOOL + "import time\ntime.sleep(60)\n"
+        for name, code, status, last_line, log_name in (
+            ("error", tool_error, "fail(3)", "tool log line 199", "vivado.log"),
+            ("silent", "raise SystemExit(3)\n", "fail(3)", "", "vivado_stdout.log"),
+            ("sleeper", sleeper, "fail(timeout)", "error: timeout: still running after 3 s", "vivado_stdout.log"),
+        ):
+            with self.subTest(case=name):
+                launcher = fake_tool(self.folder, name, code)
+                _returncode, row, work_dir = self.run_synth("vivado", launcher, "--timeout", "3", "--keep-build")
+                self.assertEqual(row["status"], status)
+                failure = self.stdout[self.stdout.index("FAILED vivado") :]
+                self.assertIn(f"  log: {work_dir / log_name}\n", failure)
+                self.assertIn(f"  | {last_line}" if last_line else "  | + ", failure)
+
+
+class ToolOutputStream(ToolScriptTest):
+    """run_tool closes the tool's output, however the run ends."""
+
+    def check_closed(self, code: str, timeout_s: float = 60, interrupt: bool = False) -> tool_process.ToolRun | None:
+        started: list[subprocess.Popen[str]] = []
+
+        class RecordedPopen(subprocess.Popen):  # type: ignore[type-arg]
+            def __init__(self, command: list[str], *args: object, **kwargs: object) -> None:
+                super().__init__(command, *args, **kwargs)  # type: ignore[arg-type]
+                if command[0] == launcher:
+                    started.append(self)
+
+            def wait(self, timeout: float | None = None) -> int:
+                if interrupt and self in started and not self.interrupted:
+                    self.interrupted = True
+                    raise KeyboardInterrupt
+                return super().wait(timeout)
+
+            interrupted = False
+
+        launcher = str(fake_tool(self.folder, "tool", code))
+        run = None
+        with (
+            warnings.catch_warnings(record=True) as caught,
+            mock.patch.object(subprocess, "Popen", RecordedPopen),
+            contextlib.redirect_stdout(io.StringIO()),
+            self.assertRaises(KeyboardInterrupt) if interrupt else contextlib.nullcontext(),
+        ):
+            warnings.simplefilter("always")
+            run = tool_process.run_tool([launcher], self.folder, self.folder / "out.log", timeout_s)
+        self.assertEqual(len(started), 1)
+        self.assertTrue(started[0].stdout is not None and started[0].stdout.closed, "stdout is still open")
+        self.assertIsNotNone(started[0].returncode, "the process was not waited for")
+        self.assertEqual([str(item.message) for item in caught if item.category is ResourceWarning], [])
+        return run
+
+    def test_normal_exit(self) -> None:
+        self.assertEqual(self.check_closed("print('done')\n"), tool_process.ToolRun(0))
+
+    def test_timeout_with_a_child_process(self) -> None:
+        code = (
+            "import subprocess, sys, time\n"
+            "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\ntime.sleep(60)\n"
+        )
+        self.assertEqual(self.check_closed(code, timeout_s=2), tool_process.ToolRun(None, "timeout"))
+
+    def test_exception(self) -> None:
+        self.check_closed("import time\ntime.sleep(60)\n", interrupt=True)
 
 
 class GenericToolSelection(ToolScriptTest):

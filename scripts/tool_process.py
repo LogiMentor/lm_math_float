@@ -12,6 +12,7 @@ tree is killed.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import platform
 import signal
@@ -105,7 +106,9 @@ def kill_process_tree(proc: subprocess.Popen[str]) -> None:
 
 def copy_output(proc: subprocess.Popen[str], log_file: Path) -> None:
     assert proc.stdout is not None
-    with log_file.open("a", encoding="utf-8", newline="\n") as log:
+    # Closed here, by the thread that reads it: closing it from another thread
+    # would block while a read is in progress.
+    with proc.stdout, log_file.open("a", encoding="utf-8", newline="\n") as log:
         for line in proc.stdout:
             sys.stdout.write(line)
             log.write(line)
@@ -156,6 +159,9 @@ def run_tool(command: list[str], cwd: Path, log_file: Path, timeout_s: float) ->
             reader.join(OUTPUT_GRACE_S)
     except BaseException:
         kill_process_tree(proc)
+        reader.join(OUTPUT_GRACE_S)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            proc.wait(OUTPUT_GRACE_S)
         raise
     sys.stdout.flush()
     if timed_out:

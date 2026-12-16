@@ -8,7 +8,7 @@ vsim starts in build/questasim with its transcript at
 build/questasim/transcript, so every build product stays under build/. The
 expected runs are the testbenches and generic runs listed in
 scripts/run_ghdl_tests.py; the script exits non-zero unless each of them, and
-nothing else, ends with TEST PASSED and no TEST FAILED.
+nothing else, runs exactly once and ends with TEST PASSED and no TEST FAILED.
 
 The license is taken from the environment as set up for the QuestaSim
 edition in use (for example SALT_LICENSE_SERVER or LM_LICENSE_FILE).
@@ -97,16 +97,17 @@ def expected_runs() -> list[str]:
     return runs
 
 
-def split_runs(output: str) -> tuple[list[str], dict[str, list[str]]]:
-    """Return the text before the first run, and each run's lines by label."""
+def split_runs(output: str) -> tuple[list[str], dict[str, list[list[str]]]]:
+    """Return the text before the first run, and by label the lines of each occurrence."""
     preamble: list[str] = []
-    runs: dict[str, list[str]] = {}
+    runs: dict[str, list[list[str]]] = {}
     current: list[str] | None = None
     for line in output.splitlines():
         match = RUN_MARKER.match(line.strip())
         if match:
             label = " ".join(match.group(1).split())
-            current = runs.setdefault(label, [])
+            current = []
+            runs.setdefault(label, []).append(current)
             continue
         if END_MARKER in line:
             current = None
@@ -182,11 +183,16 @@ def main() -> int:
     checks = 0
     print("=" * 72)
     for label in expected:
-        body = runs.get(label)
-        if body is None:
+        bodies = runs.get(label, [])
+        if not bodies:
             failed.append(f"{label}: not run")
             continue
-        text = "\n".join(body)
+        if len(bodies) > 1:
+            reason = f"run {len(bodies)} times, expected once"
+            failed.append(f"{label}: {reason}")
+            print(f"FAIL {label}: {reason}")
+            continue
+        text = "\n".join(bodies[0])
         passed = PASSED.search(text)
         if passed and "TEST FAILED" not in text:
             checks += int(passed.group(1))

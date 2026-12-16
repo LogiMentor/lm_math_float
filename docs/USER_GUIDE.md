@@ -250,15 +250,23 @@ tool that waits on an error dialog, which would otherwise block the script.
 When the limit expires, the tool and every process it started are killed, the
 row is recorded as `fail(timeout)`, and the next run starts. A tool that
 cannot be started is recorded as `fail(not started)`, a tool that exits with
-code 0 without a complete utilization report as `fail(no report)`, and any
-other failure as `fail(<exit code>)`.
+code 0 without a complete utilization report as `fail(no report)`, one
+without a setup timing result as `fail(no timing)`, and any other failure as
+`fail(<exit code>)`.
 
-At the end, the script prints the last lines of the log and the log path for
-every failed row, and exits with code 1 if there is one.
+The script captures what each tool prints in `<tool>_stdout.log`, in the
+module's directory. Vivado also writes its own `vivado.log` and `vivado.jou`
+there. At the end, the script prints the last lines of the log and the log
+path for every failed row, and exits with code 1 if there is one. The log is
+`vivado.log` for an error in Vivado, if it wrote one, and the captured output
+in every other case.
 
-`--keep-build` keeps the output directory, for example to add modules to
-earlier results. The old reports of a module are still deleted before its
-tool starts, so a row never shows the numbers of a previous run.
+`--keep-build` keeps the build directories of earlier runs. The old reports of
+a module that runs again are still deleted before its tool starts, so a row
+never shows the numbers of a previous run. Both summaries
+(`synthesis_summary.csv` and `synthesis_summary.md`) are written again with
+only the modules and tools of the current run: rows of earlier runs are not
+kept. Copy the summaries, or use another `--output-dir`, to keep them.
 
 `scripts/test_tool_scripts.py` checks these rules, and those of the QuestaSim
 runner, with fake tools. It needs no vendor tool and no license.
@@ -310,13 +318,24 @@ python3 scripts/run_synth_reports.py --tools vivado,quartus --module lm_math_fpu
     --generic "g_mult_vs_logic='1'" --output-dir build/synth_prod_mult
 ```
 
-Fmax is taken from vendor timing reports when present. When only requested
-clock period and slack are available, the script reports an approximate Fmax
-derived from those values. Diamond timing comes from the place-and-route
-TRACE report (`*.twr`, setup section), Libero timing from the multi-corner
-maximum delay report (`*_max_timing_multi_corner.xml`, `clk_i` row).
-Utilization is read from the reports in the table
-above; report formats can change across tool versions, so keep the raw
+Fmax and WNS (worst setup slack) of each vendor come from one report, never
+from a log:
+
+| Tool | Report | WNS | Fmax |
+|---|---|---|---|
+| Vivado | `timing.rpt` | WNS of the Design Timing Summary (all corners) | `1 / (period - WNS)`, with the `clk_i` period of the same report |
+| Quartus | `<module>.sta.rpt` | lowest `Setup Summary` slack of all operating corners | lowest `Restricted Fmax` of all operating corners |
+| Diamond | TRACE report (`*.twr`), setup section | first (worst) entry of the `clk_i` frequency preference | maximum frequency of that preference |
+| Libero | `*_max_timing_multi_corner.xml` | worst slack of `clk_i` | `1 / (period - WNS)`, with the period of the same row |
+
+Hold, recovery and removal results are not used. Pulse width tables are not
+used either, but two values include such limits: the Quartus restricted Fmax
+(minimum period and pulse width of the device) and the Diamond preference
+(minimum pulse width of the clock pad). Quartus gives an Fmax for the slow
+corners only.
+
+Utilization is read from the reports in the table in "Utilization columns";
+report formats can change across tool versions, so keep the raw
 reports under `build/synth/<tool>/<module>/` with any published result.
 
 ### Linux notes

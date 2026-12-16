@@ -84,6 +84,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   does this when a system library is missing) was recorded as `pass`; it is
   now `fail(no report)`. With `--keep-build` the old reports of a module are
   deleted before its tool starts, so they cannot stand in for missing ones.
+- `scripts/run_synth_reports.py`, Quartus: Fmax and WNS were those of the
+  first operating corner in the reports, not of the worst one. They are now
+  the lowest restricted Fmax and the lowest setup slack over all corners in
+  `<module>.sta.rpt`.
+- `scripts/run_synth_reports.py`: Vivado and Quartus timing was searched in
+  all logs and reports together, so an unrelated line could give the result.
+  Each vendor's timing now comes from one named report, and a row without a
+  setup timing result is `fail(no timing)`.
+- `scripts/run_synth_reports.py`: the captured output of Vivado went to
+  `vivado.log`, the file Vivado itself writes. Captured output now goes to
+  `<tool>_stdout.log`, and Vivado gets explicit `-log` and `-journal` paths.
+- `scripts/tool_process.py`: the tool's output stream is now closed on every
+  path, including a timeout or an exception.
 - `scripts/run_synth_reports.py`: on Windows, `--vivado-dir` picked
   Vivado's extensionless `bin/vivado` shell script, which Windows cannot
   start. Only `.bat`, `.exe` and `.cmd` launchers are used on Windows now,

@@ -332,14 +332,14 @@ reports under `build/synth/<tool>/<module>/` with any published result.
   export LD_LIBRARY_PATH="/path/to/Vivado/lib/lnx64.o/Rhel/9${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
   ```
 
-- **Synplify and libstdc++.** The `libstdc++.so.6` that comes with the vendor
-  tools (seen with Synplify under Diamond 3.14) can be older than recent
-  system libraries need. Synthesis then stops with messages such as
-  ``version `GLIBCXX_3.4.30' not found``. Use the system library, in that
-  tool's subshell only. The path depends on the distribution:
+- **Diamond and libstdc++.** Preload the system `libstdc++` for Diamond and its
+  bundled Synplify: their bundled copies are older than recent system libraries
+  need. Without it, synthesis stops with messages such as
+  ``version `GLIBCXX_3.4.30' not found``. Set it in the Diamond subshell only,
+  after the setup script. The path depends on the distribution:
 
   ```sh
-  export LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libstdc++.so.6
+  export LD_PRELOAD="/lib/x86_64-linux-gnu/libstdc++.so.6${LD_PRELOAD:+:$LD_PRELOAD}"
   ```
 
 Generated outputs are allowed only under `build/`. The repository hygiene

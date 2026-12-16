@@ -79,7 +79,8 @@ The CI workflow runs two jobs:
   local path markers, generated output placement, branch names, and commit
   messages;
 - the VHDL-93 check of `src/` and the full GHDL self-checking regression
-  (`scripts/run_ghdl_tests.py`), followed by the same output
+  (`scripts/run_ghdl_tests.py`), then the script tests
+  (`scripts/test_tool_scripts.py`), followed by the same output
   placement check on the post-regression workspace.
 
 The same hygiene script is available locally:

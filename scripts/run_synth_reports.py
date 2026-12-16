@@ -43,10 +43,11 @@ TOOL_INSTALL_DIRS = {
     "libero": os.environ.get("LM_SYNTH_LIBERO_DIR", ""),
 }
 
+# An empty name selects the default for the host (see TOOL_BASENAMES).
 TOOL_EXECUTABLES = {
     "vivado": os.environ.get("LM_SYNTH_VIVADO_EXE", "vivado"),
     "quartus": os.environ.get("LM_SYNTH_QUARTUS_SH", "quartus_sh"),
-    "diamond": os.environ.get("LM_SYNTH_DIAMONDC", "diamondc"),
+    "diamond": os.environ.get("LM_SYNTH_DIAMONDC", ""),
     "libero": os.environ.get("LM_SYNTH_LIBERO_EXE", "libero"),
 }
 
@@ -55,7 +56,7 @@ VIVADO_PART = os.environ.get("LM_SYNTH_VIVADO_PART", "xc7a35tcsg324-1")
 QUARTUS_FAMILY = os.environ.get("LM_SYNTH_QUARTUS_FAMILY", "Cyclone V")
 QUARTUS_DEVICE = os.environ.get("LM_SYNTH_QUARTUS_DEVICE", "5CSEMA5F31C6")
 
-DIAMOND_DEVICE = os.environ.get("LM_SYNTH_DIAMOND_DEVICE", "LFE5U-25F-6CABGA381C")
+DIAMOND_DEVICE = os.environ.get("LM_SYNTH_DIAMOND_DEVICE", "LFE5U-25F-6BG381C")
 DIAMOND_SYNTH = os.environ.get("LM_SYNTH_DIAMOND_SYNTH", "synplify")
 
 LIBERO_FAMILY = os.environ.get("LM_SYNTH_LIBERO_FAMILY", "PolarFire")
@@ -170,10 +171,16 @@ TOOL_SUBDIRS = {
 }
 
 TOOL_BASENAMES = {
-    "vivado": ("vivado",),
-    "quartus": ("quartus_sh",),
-    "diamond": ("diamondc",),
-    "libero": ("libero",),
+    "vivado": "vivado",
+    "quartus": "quartus_sh",
+    "diamond": "diamondc",
+    "libero": "libero",
+}
+
+# Names that differ on Windows: Diamond's Tcl console is pnmainc.exe there
+# (bin/nt64/pnmainc.exe) and the diamondc script on Linux.
+WINDOWS_TOOL_BASENAMES = {
+    "diamond": "pnmainc",
 }
 
 # Lines of a failed run's log printed at the end of the script.
@@ -233,11 +240,17 @@ def path_is_relative_to(path: Path, parent: Path) -> bool:
     return True
 
 
+def tool_basename(tool: str) -> str:
+    if host_is_windows():
+        return WINDOWS_TOOL_BASENAMES.get(tool, TOOL_BASENAMES[tool])
+    return TOOL_BASENAMES[tool]
+
+
 def executable_names(tool: str, executable: str) -> list[str]:
     roots: list[str] = []
     if executable:
         roots.append(Path(executable).name)
-    roots.extend(TOOL_BASENAMES[tool])
+    roots.append(tool_basename(tool))
 
     names: list[str] = []
     for root in roots:
@@ -534,11 +547,17 @@ prj_project close
     return script
 
 
+def libero_project_dir(work_dir: Path) -> Path:
+    # new_project creates its location and stops if the directory exists.
+    return work_dir / "project"
+
+
 def libero_script(top: str, work_dir: Path, clock_period_ns: float, generics: list[Generic]) -> Path:
     if generics:
         raise ValueError("--generic is not yet verified for Libero")
     sdc = write_common_sdc(work_dir, clock_period_ns)
     script = work_dir / "run_libero.tcl"
+    project_dir = libero_project_dir(work_dir)
     imports = "\n".join(
         f"import_files -hdl_source {tcl_quote(tcl_path(ROOT / src))} -library {LIB_NAME}"
         for src in SRC_FILES
@@ -546,7 +565,7 @@ def libero_script(top: str, work_dir: Path, clock_period_ns: float, generics: li
     write_file(
         script,
         f"""new_project \\
-  -location {tcl_quote(tcl_path(work_dir))} \\
+  -location {tcl_quote(tcl_path(project_dir))} \\
   -name {top} \\
   -hdl VHDL \\
   -family {tcl_quote(LIBERO_FAMILY)} \\
@@ -709,6 +728,9 @@ def build_one(
             generics=generics_text(generics),
         )
 
+    if tool == "libero" and libero_project_dir(work_dir).exists():  # --keep-build
+        shutil.rmtree(libero_project_dir(work_dir))
+
     run = run_tool(command_for(tool, command, script), work_dir, log_file, timeout_s)
     report_text = collect_report_text(work_dir, log_file)
     fmax_mhz, wns_ns = parse_metrics(report_text, clock_period_ns)
@@ -855,7 +877,7 @@ def list_tools(commands: dict[str, str], install_dirs: dict[str, str]) -> None:
         install_dir = install_dirs[tool] or "<PATH>"
         found = resolve_tool_or_none(tool, command, install_dirs[tool])
         status = found if found else "not found"
-        print(f"{tool:8s} dir={install_dir} exe={command} -> {status}")
+        print(f"{tool:8s} dir={install_dir} exe={command or tool_basename(tool)} -> {status}")
 
 
 def main() -> int:
@@ -901,7 +923,11 @@ def main() -> int:
     parser.add_argument("--libero-dir", default=TOOL_INSTALL_DIRS["libero"], help="Libero install or bin directory")
     parser.add_argument("--vivado", default=TOOL_EXECUTABLES["vivado"], help="Vivado executable name or path")
     parser.add_argument("--quartus-sh", default=TOOL_EXECUTABLES["quartus"], help="quartus_sh executable name or path")
-    parser.add_argument("--diamondc", default=TOOL_EXECUTABLES["diamond"], help="diamondc executable name or path")
+    parser.add_argument(
+        "--diamondc",
+        default=TOOL_EXECUTABLES["diamond"],
+        help="Diamond console executable name or path (default: diamondc, pnmainc on Windows)",
+    )
     parser.add_argument("--libero", default=TOOL_EXECUTABLES["libero"], help="Libero executable name or path")
     parser.add_argument(
         "--timeout",

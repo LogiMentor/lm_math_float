@@ -44,7 +44,9 @@ sim/
 
 scripts/
   run_ghdl_tests.py           GHDL compile-and-run regression
+  run_questa_tests.py         QuestaSim / ModelSim regression
   run_synth_reports.py        local FPGA synthesis/timing summaries
+  tool_process.py             runs a vendor tool with a time limit
   check_repo_hygiene.py       repository hygiene checks
 
 docs/

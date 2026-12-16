@@ -164,7 +164,9 @@ passes and no other run appears. vsim is found from `--vsim`, then
 `--questa-dir` (the install or `bin` directory; also `LM_QUESTA_DIR`), then
 `PATH`. The license is taken from the environment set up for the QuestaSim
 or ModelSim edition in use (for example `SALT_LICENSE_SERVER` or
-`LM_LICENSE_FILE`); the script never sets it.
+`LM_LICENSE_FILE`); the script never sets it. vsim runs with stdin closed
+and is killed after `--timeout` seconds (default 3600; also
+`LM_QUESTA_TIMEOUT`), which fails the run.
 
 Run one bench by hand, from `build/questasim` (create it first):
 
@@ -209,6 +211,7 @@ settings are:
 | `CLOCK_PERIOD_NS` | Clock constraint used for the generated builds. |
 | `TOOL_INSTALL_DIRS` | Vendor install directory or `bin` directory per tool. |
 | `TOOL_EXECUTABLES` | Executable name or absolute path when the default name is not right. |
+| `TOOL_TIMEOUT_S` | Limit in seconds for one tool run (default 3600, 0 for no limit). |
 | `VIVADO_PART` | Xilinx part for Vivado runs. |
 | `QUARTUS_FAMILY`, `QUARTUS_DEVICE` | Intel target for Quartus runs. |
 | `DIAMOND_DEVICE`, `DIAMOND_SYNTH` | Lattice target and synthesis engine. |
@@ -230,7 +233,23 @@ On Windows the script only starts launchers with a `.bat`, `.exe` or `.cmd`
 extension: with `--vivado-dir` it picks `bin/vivado.bat`, not the
 extensionless `bin/vivado` shell script, which Windows cannot start. An
 explicit extensionless path is replaced by a `.bat` / `.exe` / `.cmd` file
-next to it, or stops with an error when there is none.
+next to it, or stops with an error when there is none. Diamond's Tcl console
+is `pnmainc.exe` on Windows (for example `bin/nt64/pnmainc.exe`) and
+`diamondc` on Linux; the script looks for the one that matches the host.
+
+### Timeouts and failures
+
+Every tool runs with stdin closed and a time limit per run (one module on one
+tool): `--timeout SECONDS`, or `LM_SYNTH_TIMEOUT`, default 3600. This covers a
+tool that waits on an error dialog, which would otherwise block the script.
+When the limit expires, the tool and every process it started are killed, the
+row is recorded as `fail(timeout)`, and the next run starts. A tool that
+cannot be started is recorded as `fail(not started)`, a tool that exits with
+code 0 without a complete utilization report as `fail(no report)`, and any
+other failure as `fail(<exit code>)`.
+
+At the end, the script prints the last lines of the log and the log path for
+every failed row, and exits with code 1 if there is one.
 
 ### Generic overrides
 
@@ -264,8 +283,8 @@ Each vendor's utilization comes from one report, at the stage below. The
 |---|---|---|---|---|---|---|
 | Vivado | `utilization.rpt` | post-synthesis | `Slice LUTs` (LUT6) | `Slice Registers` | `DSPs` | `Block RAM Tile` |
 | Quartus | `<module>.fit.summary` | post-fit | `Logic utilization (in ALMs)` (ALM) | `Total registers` | `Total DSP Blocks` | `Total block memory bits` |
-| Diamond | MAP report (`*.mrp`) | post-map | `Number of LUT4s` (LUT4) | `Number of registers` | `Number of DSP Blocks` or `MULT18X18D` | `Number of block RAMs` |
-| Libero | layout log (`*_layout_log.log`), else the synthesis report (`*.srr`) | post-layout | `4LUT` (4LUT) | `DFF` | `Math` blocks | `LSRAM` + `uSRAM` |
+| Diamond | MAP report (`*.mrp`) | post-map | `Number of LUT4s` (LUT4) | `Number of registers` | `MULT18X18D` | `Number of block RAMs` |
+| Libero | `*_compile_netlist_resources.rpt` | post-compile, before placement | `4LUT` (4LUT) | `DFF` | `Math` | `LSRAM` + `uSRAM` |
 
 Useful commands:
 
@@ -280,9 +299,48 @@ python3 scripts/run_synth_reports.py --tools vivado,quartus --module lm_math_fpu
 
 Fmax is taken from vendor timing reports when present. When only requested
 clock period and slack are available, the script reports an approximate Fmax
-derived from those values. Utilization is read from the reports in the table
+derived from those values. Diamond timing comes from the place-and-route
+TRACE report (`*.twr`, setup section), Libero timing from the multi-corner
+maximum delay report (`*_max_timing_multi_corner.xml`, `clk_i` row).
+Utilization is read from the reports in the table
 above; report formats can change across tool versions, so keep the raw
 reports under `build/synth/<tool>/<module>/` with any published result.
+
+### Linux notes
+
+- **One environment per tool.** Vendor setup scripts overwrite each other's
+  variables, `LM_LICENSE_FILE` in particular, so the last one sourced wins and
+  the other tools lose their license. Run each tool in its own subshell that
+  sources only its own setup script, with one `--output-dir` per tool:
+
+  ```sh
+  ( source /path/to/vivado-setup.sh
+    python3 scripts/run_synth_reports.py --tools vivado \
+        --output-dir build/synth_vivado )
+  ( source /path/to/diamond-setup.sh
+    python3 scripts/run_synth_reports.py --tools diamond \
+        --diamond-dir /path/to/diamond/3.14 --output-dir build/synth_diamond )
+  ```
+
+- **Vivado on a recent distribution.** Vivado can need system libraries that
+  the distribution no longer provides. With Vivado 2024.1 the log then says
+  `libtinfo.so.5: cannot open shared object file`, and Vivado still exits with
+  code 0. The install directory has a copy of these libraries; put it on the
+  library path in the Vivado subshell only:
+
+  ```sh
+  export LD_LIBRARY_PATH="/path/to/Vivado/lib/lnx64.o/Rhel/9${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+  ```
+
+- **Synplify and libstdc++.** The `libstdc++.so.6` that comes with the vendor
+  tools (seen with Synplify under Diamond 3.14) can be older than recent
+  system libraries need. Synthesis then stops with messages such as
+  ``version `GLIBCXX_3.4.30' not found``. Use the system library, in that
+  tool's subshell only. The path depends on the distribution:
+
+  ```sh
+  export LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libstdc++.so.6
+  ```
 
 Generated outputs are allowed only under `build/`. The repository hygiene
 check fails on known simulator, synthesis, implementation, log, waveform, and

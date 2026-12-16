@@ -31,7 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of every selected module before any tool runs, then translated for
   Vivado (`synth_design -generic`) and Quartus (`set_parameter`). Diamond
   and Libero stop with a "not yet verified" error when `--generic` is
-  given. Without `--generic` the generated vendor scripts are unchanged.
+  given. Without `--generic` the generated Vivado and Quartus scripts are
+  unchanged.
 - `scripts/run_synth_reports.py`: the summary gains a `lut_unit` column
   (LUT6, ALM, LUT4 or 4LUT) and a `generics` column, and the markdown
   summary a `Generics:` line, so every result names its configuration.
@@ -48,8 +49,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pattern read Quartus ALMs). Utilization is now read from one named report
   per vendor: Vivado `utilization.rpt` (post-synthesis), Quartus
   `<module>.fit.summary` (post-fit), Diamond MAP report (post-map), Libero
-  layout log (post-layout). `reg`, `dsp` and `ram` come from the same
-  reports.
+  compile netlist resource report (post-compile). `reg`, `dsp` and `ram`
+  come from the same reports.
+- `scripts/run_synth_reports.py`, Diamond: the default device
+  `LFE5U-25F-6CABGA381C` is not a valid part name; it is now
+  `LFE5U-25F-6BG381C`. On Windows the script looks for `pnmainc`, Diamond's
+  Tcl console there, instead of `diamondc`.
+- `scripts/run_synth_reports.py`, Libero: `new_project` stopped with
+  "directory exists already", because its location was the module directory
+  that the script had created. The project is now created in `project/`
+  under it. The imported SDC is now associated with synthesis,
+  place-and-route and timing verification; before, Libero ignored it and
+  the build had no clock constraint.
+- `scripts/run_synth_reports.py`, Diamond and Libero: the top is now given
+  with its library (`lm_math_float_lib`). Neither tool finds it otherwise,
+  because the sources are not in `work`. Fmax and WNS now come from the
+  place-and-route timing report of each tool; before, Fmax was empty and
+  the Diamond WNS was read from a router table.
+- `scripts/run_synth_reports.py` and `scripts/run_questa_tests.py`: a tool
+  that fails to start or never exits (for example one that waits on an
+  error dialog) no longer hangs the script. Every tool runs with stdin
+  closed and a time limit (`--timeout`, default 3600 s); when it expires,
+  the whole process tree is killed and the row is recorded as
+  `fail(timeout)`. The synthesis script then continues with the next run,
+  and at the end prints the last log lines and the log path of every failed
+  row. A tool that exits with code 0 without a utilization report (Vivado
+  does this when a system library is missing) was recorded as `pass`; it is
+  now `fail(no report)`.
 - `scripts/run_synth_reports.py`: on Windows, `--vivado-dir` picked
   Vivado's extensionless `bin/vivado` shell script, which Windows cannot
   start. Only `.bat`, `.exe` and `.cmd` launchers are used on Windows now,

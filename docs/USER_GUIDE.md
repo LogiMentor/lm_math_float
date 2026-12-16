@@ -160,9 +160,9 @@ python3 scripts/run_questa_tests.py --questa-dir /path/to/questasim
 with `-l build/questasim/transcript`, runs `sim/questasim/run_all.do`, and
 counts `TEST PASSED` / `TEST FAILED` per run. It exits non-zero unless every
 run listed in `scripts/run_ghdl_tests.py` (`TB_LIST` and `GENERIC_RUNS`)
-passes and no other run appears. vsim is found from `--vsim`, then
-`--questa-dir` (the install or `bin` directory; also `LM_QUESTA_DIR`), then
-`PATH`. The license is taken from the environment set up for the QuestaSim
+passes, appears exactly once, and no other run appears. vsim is found from
+`--vsim`, then `--questa-dir` (the install or `bin` directory; also
+`LM_QUESTA_DIR`), then `PATH`. The license is taken from the environment set up for the QuestaSim
 or ModelSim edition in use (for example `SALT_LICENSE_SERVER` or
 `LM_LICENSE_FILE`); the script never sets it. vsim runs with stdin closed
 and is killed after `--timeout` seconds (default 3600; also
@@ -251,6 +251,13 @@ other failure as `fail(<exit code>)`.
 At the end, the script prints the last lines of the log and the log path for
 every failed row, and exits with code 1 if there is one.
 
+`--keep-build` keeps the output directory, for example to add modules to
+earlier results. The old reports of a module are still deleted before its
+tool starts, so a row never shows the numbers of a previous run.
+
+`scripts/test_tool_scripts.py` checks these rules, and those of the QuestaSim
+runner, with fake tools. It needs no vendor tool and no license.
+
 ### Generic overrides
 
 `--generic NAME=VALUE` overrides a generic of the synthesized top. It may be
@@ -266,8 +273,9 @@ declared or a literal that does not fit the declared type:
 | `boolean` | `true`, `false` | `NAME=1'b1`, `NAME=1'b0` | `true`, `false` |
 
 Other types are rejected. `--generic` is supported on Vivado and Quartus
-only: with Diamond or Libero selected it stops with a "not yet verified"
-error. Quote `std_logic` literals for the shell, for example
+only: with Diamond or Libero selected, installed or not, it stops with a "not
+yet verified" error. `--tools auto`, the default, selects all four, so give
+`--tools vivado,quartus`. Quote `std_logic` literals for the shell, for example
 `--generic "g_is_signed='0'"`. The summary records the overrides: a
 `Generics:` line and a `Generics` column in `synthesis_summary.md`, and a
 `generics` column (`NAME=VALUE;NAME=VALUE`, empty for the defaults) in

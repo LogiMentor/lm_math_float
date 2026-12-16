@@ -31,16 +31,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of every selected module before any tool runs, then translated for
   Vivado (`synth_design -generic`) and Quartus (`set_parameter`). Diamond
   and Libero stop with a "not yet verified" error when `--generic` is
-  given. Without `--generic` the generated Vivado and Quartus scripts are
-  unchanged.
+  given, whether or not they are installed; `--tools auto` includes them, so
+  `--generic` needs `--tools vivado,quartus`. Without `--generic` the
+  generated Vivado and Quartus scripts are unchanged.
 - `scripts/run_synth_reports.py`: the summary gains a `lut_unit` column
   (LUT6, ALM, LUT4 or 4LUT) and a `generics` column, and the markdown
   summary a `Generics:` line, so every result names its configuration.
 - `scripts/run_questa_tests.py`: the gating QuestaSim / ModelSim run (local,
   not CI). It starts vsim in `build/questasim` with its transcript there,
   runs `sim/questasim/run_all.do`, and exits non-zero unless every run
-  listed in `scripts/run_ghdl_tests.py` passes. vsim is found from `--vsim`,
-  `--questa-dir` or `PATH`; the license comes from the environment.
+  listed in `scripts/run_ghdl_tests.py` appears exactly once and passes.
+  vsim is found from `--vsim`, `--questa-dir` or `PATH`; the license comes
+  from the environment.
+- `scripts/test_tool_scripts.py`: tests of the synthesis and QuestaSim
+  scripts with fake tools (no vendor tool or license needed).
 
 ### Fixed
 
@@ -75,7 +79,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and at the end prints the last log lines and the log path of every failed
   row. A tool that exits with code 0 without a utilization report (Vivado
   does this when a system library is missing) was recorded as `pass`; it is
-  now `fail(no report)`.
+  now `fail(no report)`. With `--keep-build` the old reports of a module are
+  deleted before its tool starts, so they cannot stand in for missing ones.
 - `scripts/run_synth_reports.py`: on Windows, `--vivado-dir` picked
   Vivado's extensionless `bin/vivado` shell script, which Windows cannot
   start. Only `.bat`, `.exe` and `.cmd` launchers are used on Windows now,

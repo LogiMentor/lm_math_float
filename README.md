@@ -47,6 +47,7 @@ scripts/
   run_questa_tests.py         QuestaSim / ModelSim regression
   run_synth_reports.py        local FPGA synthesis/timing summaries
   tool_process.py             runs a vendor tool with a time limit
+  test_tool_scripts.py        tests of the Questa and synthesis scripts
   check_repo_hygiene.py       repository hygiene checks
 
 docs/

@@ -99,52 +99,51 @@ SYNTH_TOPS = [
     "lm_math_fpu_mult_cmplx",
 ]
 
-# Utilization per vendor: the report files to read (globs relative to the
-# tool's work directory, tried in order) and, per summary column, a list of
-# alternative patterns. An alternative is a tuple of patterns whose numbers
-# are added up; the first alternative that matches in the first report that
-# has it is used. Report stage: Vivado post-synthesis (report_utilization
-# right after synth_design), Quartus post-fit (<top>.fit.summary), Diamond
-# post-map (MAP report, .mrp), Libero post-layout (layout log), falling back
-# to the synthesis report (.srr).
-UTIL_REPORTS: dict[str, tuple[tuple[str, ...], dict[str, list[tuple[str, ...]]]]] = {
+# Utilization per vendor: the report to read (globs relative to the tool's
+# work directory; the first file found is the only one used, so a row never
+# mixes two stages) and the patterns per summary column, whose numbers are
+# added up. Report stage: Vivado post-synthesis (report_utilization right
+# after synth_design), Quartus post-fit (<top>.fit.summary), Diamond post-map
+# (MAP report), Libero post-compile (the netlist mapped to the device, before
+# placement; the layout log does not list Math and RAM blocks).
+UTIL_REPORTS: dict[str, tuple[tuple[str, ...], dict[str, tuple[str, ...]]]] = {
     "vivado": (
         ("utilization.rpt",),
         {
-            "lut": [(r"^\|\s*Slice LUTs\*?\s*\|\s*([0-9][0-9,]*)",)],
-            "reg": [(r"^\|\s*Slice Registers\s*\|\s*([0-9][0-9,]*)",)],
-            "dsp": [(r"^\|\s*DSPs\s*\|\s*([0-9][0-9,]*)",)],
-            "ram": [(r"^\|\s*Block RAM Tile\s*\|\s*([0-9][0-9.,]*)",)],
+            "lut": (r"^\|\s*Slice LUTs\*?\s*\|\s*([0-9][0-9,]*)",),
+            "reg": (r"^\|\s*Slice Registers\s*\|\s*([0-9][0-9,]*)",),
+            "dsp": (r"^\|\s*DSPs\s*\|\s*([0-9][0-9,]*)",),
+            "ram": (r"^\|\s*Block RAM Tile\s*\|\s*([0-9][0-9.,]*)",),
         },
     ),
     "quartus": (
         ("*.fit.summary", "output_files/*.fit.summary"),
         {
-            "lut": [(r"^\s*Logic utilization \(in ALMs\)\s*:\s*([0-9][0-9,]*)",)],
-            "reg": [(r"^\s*Total registers\s*:\s*([0-9][0-9,]*)",)],
-            "dsp": [(r"^\s*Total DSP Blocks\s*:\s*([0-9][0-9,]*)",)],
-            "ram": [(r"^\s*Total block memory bits\s*:\s*([0-9][0-9,]*)",)],
+            "lut": (r"^\s*Logic utilization \(in ALMs\)\s*:\s*([0-9][0-9,]*)",),
+            "reg": (r"^\s*Total registers\s*:\s*([0-9][0-9,]*)",),
+            "dsp": (r"^\s*Total DSP Blocks\s*:\s*([0-9][0-9,]*)",),
+            "ram": (r"^\s*Total block memory bits\s*:\s*([0-9][0-9,]*)",),
         },
     ),
     "diamond": (
         ("**/*.mrp",),
         {
-            "lut": [(r"Number of LUT4s\s*:\s*([0-9][0-9,]*)",)],
-            "reg": [(r"Number of registers\s*:\s*([0-9][0-9,]*)",)],
-            "dsp": [
-                (r"Number of DSP Blocks\s*:\s*([0-9][0-9,]*)",),
-                (r"MULT18X18D\s*:?\s*([0-9][0-9,]*)",),
-            ],
-            "ram": [(r"Number of block RAMs\s*:\s*([0-9][0-9,]*)",)],
+            "lut": (r"^\s*Number of LUT4s\s*:\s*([0-9][0-9,]*)",),
+            "reg": (r"^\s*Number of registers\s*:\s*([0-9][0-9,]*)",),
+            "dsp": (r"^\s*MULT18X18D\s+([0-9][0-9,]*)",),
+            "ram": (r"^\s*Number of block RAMs\s*:\s*([0-9][0-9,]*)",),
         },
     ),
     "libero": (
-        ("**/*_layout_log.log", "**/*.srr"),
+        ("**/*_compile_netlist_resources.rpt",),
         {
-            "lut": [(r"\|\s*4LUT\s*\|\s*([0-9][0-9,]*)",)],
-            "reg": [(r"\|\s*DFF\s*\|\s*([0-9][0-9,]*)",)],
-            "dsp": [(r"\|\s*Math[^|]*\|\s*([0-9][0-9,]*)",)],
-            "ram": [(r"\|\s*LSRAM[^|]*\|\s*([0-9][0-9,]*)", r"\|\s*uSRAM[^|]*\|\s*([0-9][0-9,]*)")],
+            "lut": (r"^\|\s*4LUT\s*\|\s*([0-9][0-9,]*)",),
+            "reg": (r"^\|\s*DFF\s*\|\s*([0-9][0-9,]*)",),
+            "dsp": (r"^\|\s*Math\s*\|\s*([0-9][0-9,]*)",),
+            "ram": (
+                r"^\|\s*LSRAM\s*\|\s*([0-9][0-9,]*)",
+                r"^\|\s*uSRAM\s*\|\s*([0-9][0-9,]*)",
+            ),
         },
     ),
 }
@@ -536,7 +535,7 @@ set impl_name impl1
 prj_project new -name ${{project_name}} -impl ${{impl_name}} -dev {DIAMOND_DEVICE} -synthesis {DIAMOND_SYNTH}
 {sources}
 prj_src add {tcl_quote(tcl_path(sdc))}
-prj_impl option top {top}
+prj_impl option top {LIB_NAME}.{top}
 prj_run Synthesis -impl ${{impl_name}}
 prj_run Map -impl ${{impl_name}}
 prj_run PAR -impl ${{impl_name}}
@@ -562,6 +561,14 @@ def libero_script(top: str, work_dir: Path, clock_period_ns: float, generics: li
         f"import_files -hdl_source {tcl_quote(tcl_path(ROOT / src))} -library {LIB_NAME}"
         for src in SRC_FILES
     )
+    # The sources are not in library work, so the root needs its library name.
+    root = f"{top}::{LIB_NAME}"
+    # An imported SDC is used only by the tools it is associated with.
+    constraints = "\n".join(
+        f"organize_tool_files -tool {{{step}}} -file {tcl_quote(tcl_path(project_dir / 'constraint' / sdc.name))} "
+        f"-module {tcl_quote(root)} -input_type {{constraint}}"
+        for step in ("SYNTHESIZE", "PLACEROUTE", "VERIFYTIMING")
+    )
     write_file(
         script,
         f"""new_project \\
@@ -573,8 +580,10 @@ def libero_script(top: str, work_dir: Path, clock_period_ns: float, generics: li
   -package {tcl_quote(LIBERO_PACKAGE)} \\
   -speed {tcl_quote(LIBERO_SPEED)}
 {imports}
-set_root -module {top}
+build_design_hierarchy
+set_root -module {tcl_quote(root)}
 import_files -sdc {tcl_quote(tcl_path(sdc))}
+{constraints}
 run_tool -name {{SYNTHESIZE}}
 run_tool -name {{PLACEROUTE}}
 run_tool -name {{VERIFYTIMING}}
@@ -651,35 +660,55 @@ def parse_metrics(text: str, fallback_period_ns: float) -> tuple[float | None, f
     return fmax_mhz, wns_ns
 
 
-def parse_utilization(tool: str, work_dir: Path) -> dict[str, str]:
-    """Read the lut/reg/dsp/ram columns from the vendor report named in UTIL_REPORTS."""
-    globs, fields = UTIL_REPORTS[tool]
-    texts: list[str] = []
+def first_report(work_dir: Path, globs: tuple[str, ...]) -> str:
+    """Text of the first report file that matches, or an empty string."""
     for pattern in globs:
         for path in sorted(work_dir.glob(pattern)):
             if path.is_file():
-                try:
-                    texts.append(path.read_text(encoding="utf-8", errors="replace"))
-                except OSError:
-                    continue
+                return path.read_text(encoding="utf-8", errors="replace")
+    return ""
+
+
+def parse_diamond_timing(work_dir: Path) -> tuple[float | None, float | None]:
+    """Fmax and worst setup slack from the place-and-route TRACE report."""
+    setup = re.split(r"TRACE Report - Hold", first_report(work_dir, ("**/*.twr",)))[0]
+    fmax = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*MHz is the maximum frequency", setup)
+    slack = re.search(r"(exceeds|meets) requirements by\s+([0-9]+(?:\.[0-9]+)?)\s*ns", setup)
+    wns = None
+    if slack:
+        wns = float(slack.group(2)) * (-1 if slack.group(1) == "exceeds" else 1)
+    return (float(fmax.group(1)) if fmax else None), wns
+
+
+def parse_libero_timing(work_dir: Path) -> tuple[float | None, float | None]:
+    """Fmax and worst setup slack from the clk_i row of the multi-corner max delay report."""
+    number = r"\s*<cell>(-?[0-9]+(?:\.[0-9]+)?)</cell>"
+    report = first_report(work_dir, ("**/*_max_timing_multi_corner.xml",))
+    # Columns: clock, required period, required frequency, worst slack.
+    row = re.search(r"<cell>clk_i</cell>" + number * 3, report)
+    if not row:
+        return None, None
+    period, slack = float(row.group(1)), float(row.group(3))
+    return (1000.0 / (period - slack) if period > slack else None), slack
+
+
+# Tools whose timing comes from one named report. The others use parse_metrics.
+TIMING_PARSERS = {
+    "diamond": parse_diamond_timing,
+    "libero": parse_libero_timing,
+}
+
+
+def parse_utilization(tool: str, work_dir: Path) -> dict[str, str]:
+    """Read the lut/reg/dsp/ram columns from the vendor report named in UTIL_REPORTS."""
+    globs, fields = UTIL_REPORTS[tool]
+    text = first_report(work_dir, globs)
     values: dict[str, str] = {}
-    for key, alternatives in fields.items():
-        for text in texts:
-            for alternative in alternatives:
-                numbers: list[str] = []
-                for pattern in alternative:
-                    match = re.search(pattern, text, re.IGNORECASE | re.MULTILINE)
-                    if not match:
-                        break
-                    numbers.append(match.group(1).replace(",", ""))
-                else:
-                    if len(numbers) == 1:
-                        values[key] = numbers[0]
-                    else:
-                        values[key] = str(sum(float(number) for number in numbers)).removesuffix(".0")
-                    break
-            if key in values:
-                break
+    for key, patterns in fields.items():
+        matches = [re.search(pattern, text, re.MULTILINE) for pattern in patterns]
+        numbers = [match.group(1).replace(",", "") for match in matches if match]
+        if len(numbers) == len(patterns):
+            values[key] = numbers[0] if len(numbers) == 1 else str(sum(int(number) for number in numbers))
     if "lut" in values:
         values["lut_unit"] = LUT_UNITS[tool]
     return values
@@ -732,8 +761,10 @@ def build_one(
         shutil.rmtree(libero_project_dir(work_dir))
 
     run = run_tool(command_for(tool, command, script), work_dir, log_file, timeout_s)
-    report_text = collect_report_text(work_dir, log_file)
-    fmax_mhz, wns_ns = parse_metrics(report_text, clock_period_ns)
+    if tool in TIMING_PARSERS:
+        fmax_mhz, wns_ns = TIMING_PARSERS[tool](work_dir)
+    else:
+        fmax_mhz, wns_ns = parse_metrics(collect_report_text(work_dir, log_file), clock_period_ns)
     utilization = parse_utilization(tool, work_dir)
     status = "pass" if run.ok else f"fail({run.reason})"
     return SynthResult(

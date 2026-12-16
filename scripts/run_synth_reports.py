@@ -148,14 +148,22 @@ UTIL_REPORTS: dict[str, tuple[tuple[str, ...], dict[str, tuple[str, ...]]]] = {
     ),
 }
 
-# Timing report of the tools in TIMING_PARSERS (globs as in UTIL_REPORTS).
+# Timing per vendor: the one report that Fmax and WNS are read from, by the
+# function in TIMING_PARSERS. Globs relative to the tool's work directory;
+# {top} is the module. Logs and other reports are never searched.
 TIMING_REPORTS = {
+    "vivado": ("timing.rpt",),
+    "quartus": ("{top}.sta.rpt",),
     "diamond": ("**/*.twr",),
     "libero": ("**/*_max_timing_multi_corner.xml",),
 }
 
-# Files searched for timing on the other tools (see collect_report_text).
-REPORT_SUFFIXES = {".rpt", ".summary", ".sta", ".fit", ".map", ".mrp", ".twr", ".log"}
+# Log that the tool itself writes in its work directory. The other tools
+# report everything on stdout. The captured stdout goes to <tool>_stdout.log,
+# a name no tool uses: sharing a file with the tool corrupts both.
+TOOL_LOGS = {
+    "vivado": "vivado.log",
+}
 
 # Unit of the lut column per vendor.
 LUT_UNITS = {
@@ -201,7 +209,7 @@ class SynthResult:
     top: str
     status: str
     report_dir: Path
-    log_file: Path
+    log_file: Path  # log to read when the row failed
     fmax_mhz: float | None = None
     wns_ns: float | None = None
     utilization: dict[str, str] = field(default_factory=dict)
@@ -611,10 +619,11 @@ SCRIPT_WRITERS = {
 }
 
 
-def command_for(tool: str, command: str, script: Path) -> list[str]:
+def command_for(tool: str, command: str, script: Path, work_dir: Path) -> list[str]:
     base = [command]
     if tool == "vivado":
-        return base + ["-mode", "batch", "-source", str(script)]
+        logs = ["-log", str(work_dir / TOOL_LOGS[tool]), "-journal", str(work_dir / "vivado.jou")]
+        return base + ["-mode", "batch", *logs, "-source", str(script)]
     if tool == "quartus":
         return base + ["-t", str(script)]
     if tool == "diamond":
@@ -622,51 +631,6 @@ def command_for(tool: str, command: str, script: Path) -> list[str]:
     if tool == "libero":
         return base + [f"SCRIPT:{script}"]
     raise ValueError(f"unknown tool: {tool}")
-
-
-def parse_number(text: str) -> float | None:
-    cleaned = text.replace(",", "").strip()
-    try:
-        return float(cleaned)
-    except ValueError:
-        return None
-
-
-def parse_metrics(text: str, fallback_period_ns: float) -> tuple[float | None, float | None]:
-    wns_ns: float | None = None
-    period_ns: float | None = None
-    fmax_mhz: float | None = None
-
-    for key, value in re.findall(r"LM_SYNTH_METRIC\s+([A-Z0-9_]+)=([^\s]+)", text):
-        number = parse_number(value)
-        if number is None:
-            continue
-        if key == "WNS_NS":
-            wns_ns = number
-        elif key == "CLOCK_PERIOD_NS":
-            period_ns = number
-        elif key == "FMAX_MHZ":
-            fmax_mhz = number
-
-    if fmax_mhz is None:
-        match = re.search(r"Fmax[^0-9\n\r-]*([0-9]+(?:\.[0-9]+)?)\s*MHz", text, re.IGNORECASE)
-        if match:
-            fmax_mhz = parse_number(match.group(1))
-
-    if wns_ns is None:
-        for pattern in (r"WNS\(ns\)\s*[:|]\s*(-?[0-9]+(?:\.[0-9]+)?)", r"slack\s*[:=]\s*(-?[0-9]+(?:\.[0-9]+)?)"):
-            match = re.search(pattern, text, re.IGNORECASE)
-            if match:
-                wns_ns = parse_number(match.group(1))
-                break
-
-    if fmax_mhz is None and wns_ns is not None:
-        period = period_ns or fallback_period_ns
-        achieved = period - wns_ns
-        if achieved > 0:
-            fmax_mhz = 1000.0 / achieved
-
-    return fmax_mhz, wns_ns
 
 
 def first_report(work_dir: Path, globs: tuple[str, ...]) -> str:
@@ -678,9 +642,69 @@ def first_report(work_dir: Path, globs: tuple[str, ...]) -> str:
     return ""
 
 
+def timing_report(tool: str, work_dir: Path) -> str:
+    return first_report(work_dir, timing_globs(tool, work_dir))
+
+
+def timing_globs(tool: str, work_dir: Path) -> tuple[str, ...]:
+    return tuple(pattern.format(top=work_dir.name) for pattern in TIMING_REPORTS[tool])
+
+
+def fmax_from_slack(period_ns: float, slack_ns: float) -> float | None:
+    return 1000.0 / (period_ns - slack_ns) if period_ns > slack_ns else None
+
+
+def parse_vivado_timing(work_dir: Path) -> tuple[float | None, float | None]:
+    """Fmax and worst setup slack from the timing summary report.
+
+    The slack is the WNS of the Design Timing Summary, the worst of all
+    corners. Vivado reports no Fmax: it is derived from that slack and the
+    clk_i period in the Clock Summary of the same report.
+    """
+    report = timing_report("vivado", work_dir)
+    number = r"(-?[0-9]+(?:\.[0-9]+)?)"
+    flags = re.MULTILINE | re.DOTALL
+    wns = re.search(rf"\| Design Timing Summary\b.*?^ *WNS\(ns\)[^\n]*\n[ -]+\n *{number}\s", report, flags)
+    period = re.search(rf"\| Clock Summary\b.*?^clk_i +\{{[^}}\n]*\}} +{number}\s", report, flags)
+    if not wns or not period:
+        return None, None
+    slack = float(wns.group(1))
+    return fmax_from_slack(float(period.group(1)), slack), slack
+
+
+def quartus_tables(report: str, title: str) -> list[dict[str, str]]:
+    """Rows, by column name, of every "<corner> Model <title>" table, for all corners."""
+    rows: list[dict[str, str]] = []
+    for table in re.finditer(rf"^; [^;\n]+ Model {title} +;\n((?:[+;][^\n]*\n)+)", report, re.M):
+        lines = [line for line in table.group(1).splitlines() if line.startswith(";")]
+        cells = [[cell.strip() for cell in line.strip(";").split(";")] for line in lines]
+        rows += [dict(zip(cells[0], row)) for row in cells[1:]]
+    return rows
+
+
+def parse_quartus_timing(work_dir: Path) -> tuple[float | None, float | None]:
+    """Lowest Fmax and worst setup slack over all operating corners in <top>.sta.rpt.
+
+    Fmax is the Restricted Fmax, which includes the minimum period and pulse
+    width limits of the device; the plain Fmax is used only if the report
+    has no restricted column. Quartus gives Fmax for the slow corners only.
+    Hold, recovery, removal and pulse width tables are not read.
+    """
+    report = timing_report("quartus", work_dir)
+    try:
+        slacks = [float(row["Slack"]) for row in quartus_tables(report, "Setup Summary")]
+        fmax = [
+            float((row.get("Restricted Fmax") or row["Fmax"]).replace("MHz", ""))
+            for row in quartus_tables(report, "Fmax Summary")
+        ]
+    except (KeyError, ValueError):  # not the expected format: no result rather than a partial one
+        return None, None
+    return min(fmax, default=None), min(slacks, default=None)
+
+
 def parse_diamond_timing(work_dir: Path) -> tuple[float | None, float | None]:
     """Fmax and worst setup slack from the place-and-route TRACE report."""
-    setup = re.split(r"TRACE Report - Hold", first_report(work_dir, TIMING_REPORTS["diamond"]))[0]
+    setup = re.split(r"TRACE Report - Hold", timing_report("diamond", work_dir))[0]
     fmax = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*MHz is the maximum frequency", setup)
     slack = re.search(r"(exceeds|meets) requirements by\s+([0-9]+(?:\.[0-9]+)?)\s*ns", setup)
     wns = None
@@ -692,17 +716,17 @@ def parse_diamond_timing(work_dir: Path) -> tuple[float | None, float | None]:
 def parse_libero_timing(work_dir: Path) -> tuple[float | None, float | None]:
     """Fmax and worst setup slack from the clk_i row of the multi-corner max delay report."""
     number = r"\s*<cell>(-?[0-9]+(?:\.[0-9]+)?)</cell>"
-    report = first_report(work_dir, TIMING_REPORTS["libero"])
     # Columns: clock, required period, required frequency, worst slack.
-    row = re.search(r"<cell>clk_i</cell>" + number * 3, report)
+    row = re.search(r"<cell>clk_i</cell>" + number * 3, timing_report("libero", work_dir))
     if not row:
         return None, None
     period, slack = float(row.group(1)), float(row.group(3))
-    return (1000.0 / (period - slack) if period > slack else None), slack
+    return fmax_from_slack(period, slack), slack
 
 
-# Tools whose timing comes from one named report. The others use parse_metrics.
 TIMING_PARSERS = {
+    "vivado": parse_vivado_timing,
+    "quartus": parse_quartus_timing,
     "diamond": parse_diamond_timing,
     "libero": parse_libero_timing,
 }
@@ -723,42 +747,19 @@ def parse_utilization(tool: str, work_dir: Path) -> dict[str, str]:
     return values
 
 
-def report_files(report_dir: Path) -> list[Path]:
-    """Every file under `report_dir` with a suffix in REPORT_SUFFIXES."""
-    return [
-        path for path in sorted(report_dir.rglob("*")) if path.is_file() and path.suffix.lower() in REPORT_SUFFIXES
-    ]
-
-
-def collect_report_text(report_dir: Path, log_file: Path) -> str:
-    chunks: list[str] = []
-    if log_file.exists():
-        chunks.append(log_file.read_text(encoding="utf-8", errors="replace"))
-
-    for path in report_files(report_dir):
-        if path == log_file:
-            continue
-        try:
-            chunks.append(path.read_text(encoding="utf-8", errors="replace"))
-        except OSError:
-            continue
-    return "\n".join(chunks)
-
-
 def delete_old_reports(tool: str, work_dir: Path) -> None:
-    """Delete every file of a previous run (--keep-build) that this script would read.
+    """Delete every report and log of a previous run (--keep-build) that this script would read.
 
     A tool that exits with code 0 without writing its report must not take
     the result, or the timing, of the run before.
     """
     if tool == "libero" and libero_project_dir(work_dir).exists():
         shutil.rmtree(libero_project_dir(work_dir))  # new_project needs it gone, too
-    for pattern in UTIL_REPORTS[tool][0] + TIMING_REPORTS.get(tool, ()):
+    for pattern in UTIL_REPORTS[tool][0] + timing_globs(tool, work_dir):
         for path in list(work_dir.glob(pattern)):
             path.unlink()
-    if tool not in TIMING_PARSERS:
-        for path in report_files(work_dir):
-            path.unlink()
+    if tool in TOOL_LOGS:
+        (work_dir / TOOL_LOGS[tool]).unlink(missing_ok=True)
 
 
 def build_one(
@@ -774,7 +775,7 @@ def build_one(
     work_dir = tool_work_dir(output_root, tool, top)
     work_dir.mkdir(parents=True, exist_ok=True)
     script = SCRIPT_WRITERS[tool](top, work_dir, clock_period_ns, generics)
-    log_file = work_dir / f"{tool}.log"
+    stdout_file = work_dir / f"{tool}_stdout.log"
 
     if emit_only:
         return SynthResult(
@@ -782,7 +783,7 @@ def build_one(
             top=top,
             status="scripted",
             report_dir=work_dir,
-            log_file=log_file,
+            log_file=stdout_file,
             generics=generics_text(generics),
         )
 
@@ -791,21 +792,18 @@ def build_one(
     except OSError as exc:  # for example a file that is open on Windows
         message = f"error: the tool was not started: an old report could not be deleted: {exc}"
         print(message, flush=True)
-        write_file(log_file, message + "\n")
+        write_file(stdout_file, message + "\n")
         return SynthResult(
             tool=tool,
             top=top,
             status="fail(not started)",
             report_dir=work_dir,
-            log_file=log_file,
+            log_file=stdout_file,
             generics=generics_text(generics),
         )
 
-    run = run_tool(command_for(tool, command, script), work_dir, log_file, timeout_s)
-    if tool in TIMING_PARSERS:
-        fmax_mhz, wns_ns = TIMING_PARSERS[tool](work_dir)
-    else:
-        fmax_mhz, wns_ns = parse_metrics(collect_report_text(work_dir, log_file), clock_period_ns)
+    run = run_tool(command_for(tool, command, script, work_dir), work_dir, stdout_file, timeout_s)
+    fmax_mhz, wns_ns = TIMING_PARSERS[tool](work_dir)
     utilization = parse_utilization(tool, work_dir)
     if not run.ok:
         status = f"fail({run.reason})"
@@ -813,14 +811,19 @@ def build_one(
         # Some tools exit with code 0 even when they could not start (for
         # example Vivado with a missing system library).
         status = "fail(no report)"
+    elif fmax_mhz is None or wns_ns is None:
+        status = "fail(no timing)"
     else:
         status = "pass"
+    # run_tool notes a timeout or a failed start in the captured output; the
+    # tool's own errors are in its log, if it got as far as writing one.
+    tool_log = work_dir / TOOL_LOGS[tool] if tool in TOOL_LOGS and not run.error else None
     return SynthResult(
         tool=tool,
         top=top,
         status=status,
         report_dir=work_dir,
-        log_file=log_file,
+        log_file=tool_log if tool_log and tool_log.is_file() else stdout_file,
         fmax_mhz=fmax_mhz,
         wns_ns=wns_ns,
         utilization=utilization,
@@ -1033,7 +1036,8 @@ def main() -> int:
         action="store_true",
         help=(
             "Keep the output directory instead of starting from an empty one. The old reports of "
-            "each module that runs again are still deleted before its tool starts."
+            "each module that runs again are still deleted before its tool starts. The summaries "
+            "list only the modules and tools of this run."
         ),
     )
     args = parser.parse_args()

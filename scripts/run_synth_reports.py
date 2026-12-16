@@ -12,11 +12,13 @@ import os
 import platform
 import re
 import shutil
-import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+sys.dont_write_bytecode = True  # keep scripts/ free of __pycache__
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from tool_process import exit_on_termination, log_tail, run_tool  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -31,6 +33,8 @@ HOST_PLATFORM = "auto"  # auto, windows, linux
 CLOCK_PERIOD_NS = 10.0
 OUTPUT_ROOT = Path("build") / "synth"
 DEFAULT_TOOLS = ("vivado", "quartus", "diamond", "libero")
+# Limit in seconds for one tool run (one module on one tool); 0 for no limit.
+TOOL_TIMEOUT_S = float(os.environ.get("LM_SYNTH_TIMEOUT", "3600"))
 
 TOOL_INSTALL_DIRS = {
     "vivado": os.environ.get("LM_SYNTH_VIVADO_DIR", ""),
@@ -171,6 +175,9 @@ TOOL_BASENAMES = {
     "diamond": ("diamondc",),
     "libero": ("libero",),
 }
+
+# Lines of a failed run's log printed at the end of the script.
+LOG_TAIL_LINES = 20
 
 
 @dataclass
@@ -580,26 +587,6 @@ def command_for(tool: str, command: str, script: Path) -> list[str]:
     raise ValueError(f"unknown tool: {tool}")
 
 
-def run_command(command: list[str], cwd: Path, log_file: Path) -> int:
-    printable = " ".join(command)
-    print(f"+ {printable}", flush=True)
-    with log_file.open("w", encoding="utf-8", newline="\n") as log:
-        log.write(f"+ {printable}\n")
-        log.flush()
-        proc = subprocess.Popen(
-            command,
-            cwd=cwd,
-            text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-        )
-        assert proc.stdout is not None
-        for line in proc.stdout:
-            sys.stdout.write(line)
-            log.write(line)
-        return proc.wait()
-
-
 def parse_number(text: str) -> float | None:
     cleaned = text.replace(",", "").strip()
     try:
@@ -705,6 +692,7 @@ def build_one(
     clock_period_ns: float,
     emit_only: bool,
     generics: list[Generic],
+    timeout_s: float,
 ) -> SynthResult:
     work_dir = tool_work_dir(output_root, tool, top)
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -721,12 +709,11 @@ def build_one(
             generics=generics_text(generics),
         )
 
-    cmd = command_for(tool, command, script)
-    rc = run_command(cmd, work_dir, log_file)
+    run = run_tool(command_for(tool, command, script), work_dir, log_file, timeout_s)
     report_text = collect_report_text(work_dir, log_file)
     fmax_mhz, wns_ns = parse_metrics(report_text, clock_period_ns)
     utilization = parse_utilization(tool, work_dir)
-    status = "pass" if rc == 0 else f"fail({rc})"
+    status = "pass" if run.ok else f"fail({run.reason})"
     return SynthResult(
         tool=tool,
         top=top,
@@ -850,6 +837,18 @@ def write_summary(
     write_file(md_path, "\n".join(lines) + "\n")
 
 
+def print_failures(results: list[SynthResult]) -> None:
+    """Print every failed row with the end of its log and the log path."""
+    for result in results:
+        if not result.status.startswith("fail"):
+            continue
+        print("=" * 72)
+        print(f"FAILED {result.tool}: {result.top}: {result.status}")
+        for line in log_tail(result.log_file, LOG_TAIL_LINES):
+            print(f"  | {line}")
+        print(f"  log: {result.log_file}")
+
+
 def list_tools(commands: dict[str, str], install_dirs: dict[str, str]) -> None:
     for tool in DEFAULT_TOOLS:
         command = commands[tool]
@@ -905,6 +904,16 @@ def main() -> int:
     parser.add_argument("--diamondc", default=TOOL_EXECUTABLES["diamond"], help="diamondc executable name or path")
     parser.add_argument("--libero", default=TOOL_EXECUTABLES["libero"], help="Libero executable name or path")
     parser.add_argument(
+        "--timeout",
+        type=float,
+        default=TOOL_TIMEOUT_S,
+        metavar="SECONDS",
+        help=(
+            "Limit for one tool run; when it expires the tool is killed, the row is recorded as "
+            "fail(timeout) and the next run starts. 0 for no limit. Default: LM_SYNTH_TIMEOUT or 3600."
+        ),
+    )
+    parser.add_argument(
         "--emit-only",
         action="store_true",
         help="Generate vendor scripts without running the tools.",
@@ -920,6 +929,8 @@ def main() -> int:
         help="Keep the output directory before generating new reports.",
     )
     args = parser.parse_args()
+    if args.timeout < 0:
+        parser.error("--timeout must be 0 or positive")
 
     commands = {
         "vivado": args.vivado,
@@ -979,6 +990,7 @@ def main() -> int:
         shutil.rmtree(output_root)
     output_root.mkdir(parents=True, exist_ok=True)
 
+    exit_on_termination()
     results: list[SynthResult] = []
     for tool in selected_tools:
         for top in modules:
@@ -993,10 +1005,12 @@ def main() -> int:
                 clock_period_ns=args.clock_period,
                 emit_only=args.emit_only,
                 generics=generics,
+                timeout_s=args.timeout,
             )
             results.append(result)
 
     write_summary(results, output_root, args.clock_period, generics)
+    print_failures(results)
     print(f"Wrote {output_root / 'synthesis_summary.md'}")
     print(f"Wrote {output_root / 'synthesis_summary.csv'}")
 

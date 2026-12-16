@@ -21,13 +21,13 @@ import os
 import platform
 import re
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # keep scripts/ free of __pycache__
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from run_ghdl_tests import GENERIC_RUNS, TB_LIST  # noqa: E402
+from tool_process import exit_on_termination, run_tool  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build" / "questasim"
@@ -129,11 +129,21 @@ def main() -> int:
         help="vsim executable path or name; overrides --questa-dir (default: LM_QUESTA_VSIM)",
     )
     parser.add_argument(
+        "--timeout",
+        type=float,
+        default=float(os.environ.get("LM_QUESTA_TIMEOUT", "3600")),
+        metavar="SECONDS",
+        help="Limit for the whole vsim run; when it expires vsim is killed and the run fails. "
+        "0 for no limit. Default: LM_QUESTA_TIMEOUT or 3600.",
+    )
+    parser.add_argument(
         "--keep-build",
         action="store_true",
         help="Keep build/questasim instead of starting from an empty folder",
     )
     args = parser.parse_args()
+    if args.timeout < 0:
+        parser.error("--timeout must be 0 or positive")
 
     vsim = resolve_vsim(args.vsim, args.questa_dir)
     if vsim is None:
@@ -159,24 +169,10 @@ def main() -> int:
         "-do",
         "quit -f",
     ]
-    print("+ " + " ".join(command), flush=True)
-    lines: list[str] = []
-    proc = subprocess.Popen(
-        command,
-        cwd=BUILD,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        errors="replace",
-    )
-    assert proc.stdout is not None
-    for line in proc.stdout:
-        sys.stdout.write(line)
-        lines.append(line)
-    rc = proc.wait()
-    output = "".join(lines)
-    (BUILD / "vsim_stdout.log").write_text(output, encoding="utf-8")
+    exit_on_termination()
+    log_file = BUILD / "vsim_stdout.log"
+    run = run_tool(command, BUILD, log_file, args.timeout)
+    output = log_file.read_text(encoding="utf-8", errors="replace")
 
     preamble, runs = split_runs(output)
     expected = expected_runs()
@@ -202,13 +198,16 @@ def main() -> int:
             failed.append(f"{label}: not listed in scripts/run_ghdl_tests.py")
     if any("** Error" in line for line in preamble):
         failed.append("library compilation reported errors (see build/questasim/transcript)")
-    if rc != 0:
-        failed.append(f"vsim exited with code {rc}")
+    if run.error:
+        failed.append(f"vsim: {run.error}")
+    elif not run.ok:
+        failed.append(f"vsim exited with code {run.returncode}")
 
     if failed:
         print("QuestaSim regression failed:")
         for item in failed:
             print(f"  - {item}")
+        print(f"log: {log_file}")
         return 1
     print(f"QuestaSim regression passed: {len(TB_LIST)} testbenches, {len(expected)} runs, {checks} checks.")
     return 0

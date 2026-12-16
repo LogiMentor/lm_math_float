@@ -148,6 +148,15 @@ UTIL_REPORTS: dict[str, tuple[tuple[str, ...], dict[str, tuple[str, ...]]]] = {
     ),
 }
 
+# Timing report of the tools in TIMING_PARSERS (globs as in UTIL_REPORTS).
+TIMING_REPORTS = {
+    "diamond": ("**/*.twr",),
+    "libero": ("**/*_max_timing_multi_corner.xml",),
+}
+
+# Files searched for timing on the other tools (see collect_report_text).
+REPORT_SUFFIXES = {".rpt", ".summary", ".sta", ".fit", ".map", ".mrp", ".twr", ".log"}
+
 # Unit of the lut column per vendor.
 LUT_UNITS = {
     "vivado": "LUT6",
@@ -671,7 +680,7 @@ def first_report(work_dir: Path, globs: tuple[str, ...]) -> str:
 
 def parse_diamond_timing(work_dir: Path) -> tuple[float | None, float | None]:
     """Fmax and worst setup slack from the place-and-route TRACE report."""
-    setup = re.split(r"TRACE Report - Hold", first_report(work_dir, ("**/*.twr",)))[0]
+    setup = re.split(r"TRACE Report - Hold", first_report(work_dir, TIMING_REPORTS["diamond"]))[0]
     fmax = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*MHz is the maximum frequency", setup)
     slack = re.search(r"(exceeds|meets) requirements by\s+([0-9]+(?:\.[0-9]+)?)\s*ns", setup)
     wns = None
@@ -683,7 +692,7 @@ def parse_diamond_timing(work_dir: Path) -> tuple[float | None, float | None]:
 def parse_libero_timing(work_dir: Path) -> tuple[float | None, float | None]:
     """Fmax and worst setup slack from the clk_i row of the multi-corner max delay report."""
     number = r"\s*<cell>(-?[0-9]+(?:\.[0-9]+)?)</cell>"
-    report = first_report(work_dir, ("**/*_max_timing_multi_corner.xml",))
+    report = first_report(work_dir, TIMING_REPORTS["libero"])
     # Columns: clock, required period, required frequency, worst slack.
     row = re.search(r"<cell>clk_i</cell>" + number * 3, report)
     if not row:
@@ -714,22 +723,42 @@ def parse_utilization(tool: str, work_dir: Path) -> dict[str, str]:
     return values
 
 
+def report_files(report_dir: Path) -> list[Path]:
+    """Every file under `report_dir` with a suffix in REPORT_SUFFIXES."""
+    return [
+        path for path in sorted(report_dir.rglob("*")) if path.is_file() and path.suffix.lower() in REPORT_SUFFIXES
+    ]
+
+
 def collect_report_text(report_dir: Path, log_file: Path) -> str:
     chunks: list[str] = []
     if log_file.exists():
         chunks.append(log_file.read_text(encoding="utf-8", errors="replace"))
 
-    suffixes = {".rpt", ".summary", ".sta", ".fit", ".map", ".mrp", ".twr", ".log"}
-    for path in sorted(report_dir.rglob("*")):
-        if not path.is_file() or path == log_file:
-            continue
-        if path.suffix.lower() not in suffixes:
+    for path in report_files(report_dir):
+        if path == log_file:
             continue
         try:
             chunks.append(path.read_text(encoding="utf-8", errors="replace"))
         except OSError:
             continue
     return "\n".join(chunks)
+
+
+def delete_old_reports(tool: str, work_dir: Path) -> None:
+    """Delete every file of a previous run (--keep-build) that this script would read.
+
+    A tool that exits with code 0 without writing its report must not take
+    the result, or the timing, of the run before.
+    """
+    if tool == "libero" and libero_project_dir(work_dir).exists():
+        shutil.rmtree(libero_project_dir(work_dir))  # new_project needs it gone, too
+    for pattern in UTIL_REPORTS[tool][0] + TIMING_REPORTS.get(tool, ()):
+        for path in list(work_dir.glob(pattern)):
+            path.unlink()
+    if tool not in TIMING_PARSERS:
+        for path in report_files(work_dir):
+            path.unlink()
 
 
 def build_one(
@@ -757,8 +786,20 @@ def build_one(
             generics=generics_text(generics),
         )
 
-    if tool == "libero" and libero_project_dir(work_dir).exists():  # --keep-build
-        shutil.rmtree(libero_project_dir(work_dir))
+    try:
+        delete_old_reports(tool, work_dir)
+    except OSError as exc:  # for example a file that is open on Windows
+        message = f"error: the tool was not started: an old report could not be deleted: {exc}"
+        print(message, flush=True)
+        write_file(log_file, message + "\n")
+        return SynthResult(
+            tool=tool,
+            top=top,
+            status="fail(not started)",
+            report_dir=work_dir,
+            log_file=log_file,
+            generics=generics_text(generics),
+        )
 
     run = run_tool(command_for(tool, command, script), work_dir, log_file, timeout_s)
     if tool in TIMING_PARSERS:
@@ -990,7 +1031,10 @@ def main() -> int:
     parser.add_argument(
         "--keep-build",
         action="store_true",
-        help="Keep the output directory before generating new reports.",
+        help=(
+            "Keep the output directory instead of starting from an empty one. The old reports of "
+            "each module that runs again are still deleted before its tool starts."
+        ),
     )
     args = parser.parse_args()
     if args.timeout < 0:
@@ -1023,7 +1067,18 @@ def main() -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
+    # On the requested tools, before discovery: a tool that is not installed
+    # must not be dropped silently here.
     selected_tools = args.tools
+    unverified = [tool for tool in selected_tools if tool not in GENERIC_TOOLS]
+    if generics and unverified:
+        print(
+            f"error: --generic is not yet verified for {', '.join(unverified)}; "
+            f"run with --tools {','.join(GENERIC_TOOLS)} or without --generic",
+            file=sys.stderr,
+        )
+        return 2
+
     try:
         resolved_commands = {
             tool: resolve_tool(tool, commands[tool], install_dirs[tool]) for tool in selected_tools
@@ -1036,14 +1091,6 @@ def main() -> int:
         if not selected_tools:
             print("No requested vendor tool was found. Set *_DIR in the script or use --emit-only.", file=sys.stderr)
             return 2
-    unverified = [tool for tool in selected_tools if tool not in GENERIC_TOOLS]
-    if generics and unverified:
-        print(
-            f"error: --generic is not yet verified for {', '.join(unverified)}; "
-            f"run with --tools {','.join(GENERIC_TOOLS)} or without --generic",
-            file=sys.stderr,
-        )
-        return 2
 
     output_root = abs_path(args.output_dir)
     if output_root.exists() and not args.keep_build:

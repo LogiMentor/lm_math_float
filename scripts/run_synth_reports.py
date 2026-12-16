@@ -766,7 +766,14 @@ def build_one(
     else:
         fmax_mhz, wns_ns = parse_metrics(collect_report_text(work_dir, log_file), clock_period_ns)
     utilization = parse_utilization(tool, work_dir)
-    status = "pass" if run.ok else f"fail({run.reason})"
+    if not run.ok:
+        status = f"fail({run.reason})"
+    elif any(key not in utilization for key in UTIL_REPORTS[tool][1]):
+        # Some tools exit with code 0 even when they could not start (for
+        # example Vivado with a missing system library).
+        status = "fail(no report)"
+    else:
+        status = "pass"
     return SynthResult(
         tool=tool,
         top=top,

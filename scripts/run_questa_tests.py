@@ -66,10 +66,12 @@ def vsim_names() -> tuple[str, ...]:
 
 
 def resolve_vsim(vsim: str, questa_dir: str) -> Path | None:
+    # Symbolic links are kept: on Linux bin/vsim links to a launcher shared by
+    # all the tools, which starts the one named by the path it is called with.
     if vsim:
         path = Path(vsim)
         if path.is_file():
-            return path.resolve()
+            return path.absolute()
         found = shutil.which(vsim)
         return Path(found) if found else None
     if questa_dir:
@@ -78,7 +80,7 @@ def resolve_vsim(vsim: str, questa_dir: str) -> Path | None:
             for name in vsim_names():
                 candidate = root / subdir / name if subdir else root / name
                 if candidate.is_file():
-                    return candidate.resolve()
+                    return candidate.absolute()
         return None
     for name in vsim_names():
         found = shutil.which(name)

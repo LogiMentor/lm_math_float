@@ -8,7 +8,9 @@ vsim starts in build/questasim with its transcript at
 build/questasim/transcript, so every build product stays under build/. The
 expected runs are the testbenches and generic runs listed in
 scripts/run_ghdl_tests.py; the script exits non-zero unless each of them, and
-nothing else, runs exactly once and ends with TEST PASSED and no TEST FAILED.
+nothing else, runs exactly once and ends with TEST PASSED, no TEST FAILED and
+no "** Error" or "** Fatal" line. A source or testbench that fails to compile
+fails the regression and is named first.
 
 The license is taken from the environment as set up for the QuestaSim
 edition in use (for example SALT_LICENSE_SERVER or LM_LICENSE_FILE).
@@ -52,7 +54,15 @@ QUESTA_SUBDIRS = (
 LICENSE_VARIABLES = ("SALT_LICENSE_SERVER", "LM_LICENSE_FILE", "MGLS_LICENSE_FILE")
 
 RUN_MARKER = re.compile(r"^== Running (.+?)\s*$")
-END_MARKER = "run_all.do: finished"
+END_MARKERS = ("run_all.do: finished", "run_all.do: stopped")
+# Questa's own markers. The bare word "error" also appears in normal output
+# ("Errors: 0", "Error and warning message counts have been restored").
+ERROR_MARKER = re.compile(r"\*\* (?:Error|Fatal)\b")
+# The command line vcom prints before it compiles a file, and the tool's line
+# after a vcom that failed.
+VCOM_COMMAND = re.compile(r"^(?:#\s*)?vcom\s.*?([^\s/\\{}\"]+\.vhdl?)\b", re.IGNORECASE)
+VCOM_SUMMARY = re.compile(r"^(?:#\s*)?Errors: [0-9]+, Warnings: [0-9]+")
+VCOM_FAILED = re.compile(r"\bvcom(?:\.exe)? failed\b", re.IGNORECASE)
 PASSED = re.compile(r"TEST PASSED: ([0-9]+)")
 
 
@@ -109,7 +119,7 @@ def split_runs(output: str) -> tuple[list[str], dict[str, list[list[str]]]]:
             current = []
             runs.setdefault(label, []).append(current)
             continue
-        if END_MARKER in line:
+        if any(end_marker in line for end_marker in END_MARKERS):
             current = None
             continue
         if current is None:
@@ -117,6 +127,26 @@ def split_runs(output: str) -> tuple[list[str], dict[str, list[list[str]]]]:
         else:
             current.append(line)
     return preamble, runs
+
+
+def error_lines(lines: list[str]) -> list[str]:
+    return [line.strip().lstrip("# ") for line in lines if ERROR_MARKER.search(line)]
+
+
+def compile_failures(output: str) -> dict[str, str]:
+    """First error line of every file that failed to compile, by file name."""
+    failures: dict[str, str] = {}
+    unit = ""  # last file given to vcom
+    compiling = False
+    for line in output.splitlines():
+        command = VCOM_COMMAND.match(line.strip())
+        if command:
+            unit, compiling = command.group(1), True
+        elif VCOM_SUMMARY.match(line.strip()):
+            compiling = False
+        elif ERROR_MARKER.search(line) and (compiling or VCOM_FAILED.search(line)):
+            failures.setdefault(unit or "unknown file", line.strip().lstrip("# "))
+    return failures
 
 
 def main() -> int:
@@ -179,7 +209,8 @@ def main() -> int:
 
     preamble, runs = split_runs(output)
     expected = expected_runs()
-    failed: list[str] = []
+    failed = [f"{unit}: compilation failed: {line}" for unit, line in compile_failures(output).items()]
+    compile_failed = bool(failed)
     checks = 0
     print("=" * 72)
     for label in expected:
@@ -194,18 +225,24 @@ def main() -> int:
             continue
         text = "\n".join(bodies[0])
         passed = PASSED.search(text)
-        if passed and "TEST FAILED" not in text:
+        errors = error_lines(bodies[0])
+        if passed and "TEST FAILED" not in text and not errors:
             checks += int(passed.group(1))
             print(f"PASS {label}: {passed.group(1)} checks")
         else:
-            reason = "TEST FAILED marker found" if "TEST FAILED" in text else "missing TEST PASSED marker"
+            if "TEST FAILED" in text:
+                reason = "TEST FAILED marker found"
+            elif errors:
+                reason = f"error reported: {errors[0]}"
+            else:
+                reason = "missing TEST PASSED marker"
             failed.append(f"{label}: {reason}")
             print(f"FAIL {label}: {reason}")
     for label in runs:
         if label not in expected:
             failed.append(f"{label}: not listed in scripts/run_ghdl_tests.py")
-    if any("** Error" in line for line in preamble):
-        failed.append("library compilation reported errors (see build/questasim/transcript)")
+    if error_lines(preamble) and not compile_failed:
+        failed.append(f"error outside the test runs: {error_lines(preamble)[0]}")
     if run.error:
         failed.append(f"vsim: {run.error}")
     elif not run.ok:

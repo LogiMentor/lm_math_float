@@ -168,6 +168,11 @@ or ModelSim edition in use (for example `SALT_LICENSE_SERVER` or
 and is killed after `--timeout` seconds (default 3600; also
 `LM_QUESTA_TIMEOUT`), which fails the run.
 
+A run also fails when its output has a `** Error` or `** Fatal` line, even if
+it ends with `TEST PASSED`. If a source or a testbench does not compile,
+`run_all.do` stops there, so no bench runs on an older compiled copy, and the
+script fails and names the file first.
+
 Run one bench by hand, from `build/questasim` (create it first):
 
 ```sh
@@ -361,7 +366,7 @@ The GitHub Actions workflow runs two jobs:
 | Job | Purpose |
 |---|---|
 | `repo-hygiene` | Verifies license/header/content/history/output hygiene. |
-| `ghdl-regression` | Installs GHDL, checks that `src/` is VHDL-93, runs all self-checking benches, then checks that generated files stayed under `build/`. |
+| `ghdl-regression` | Installs GHDL, checks that `src/` is VHDL-93, runs all self-checking benches and the script tests, then checks that generated files stayed under `build/`. |
 
 The CI is intentionally simulator-open-source-first. QuestaSim scripts remain
 available for local or licensed runs.

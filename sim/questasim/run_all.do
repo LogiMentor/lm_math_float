@@ -48,29 +48,45 @@ do compile_lib.do
 onerror {resume}
 onbreak {resume}
 
+# Testbench that failed to compile, or empty. The regression stops there: the
+# work library can still hold a copy from an earlier compile, and simulating
+# it would report a result for code that is not the current source.
+set LM_COMPILE_FAILED ""
+
 foreach tb $TB_LIST {
     puts "==================================================================="
     puts "== Running $tb"
     puts "==================================================================="
-    vcom -2008 -work work [file join $SIM_TB_DIR $tb.vhd]
+    if {[catch {vcom -2008 -work work [file join $SIM_TB_DIR $tb.vhd]}]} {
+        set LM_COMPILE_FAILED $tb.vhd
+        break
+    }
     vsim -t ps -voptargs="+acc" work.$tb
     run -all
     quit -sim
 }
 
 foreach run $GENERIC_RUNS {
+    if {$LM_COMPILE_FAILED ne ""} { break }
     set tb       [lindex $run 0]
     set generics [lindex $run 1]
     puts "==================================================================="
     puts "== Running $tb $generics"
     puts "==================================================================="
-    vcom -2008 -work work [file join $SIM_TB_DIR $tb.vhd]
+    if {[catch {vcom -2008 -work work [file join $SIM_TB_DIR $tb.vhd]}]} {
+        set LM_COMPILE_FAILED $tb.vhd
+        break
+    }
     eval vsim -t ps {-voptargs=+acc} $generics work.$tb
     run -all
     quit -sim
 }
 
 puts "==================================================================="
-puts "run_all.do: finished. Search the transcript for 'TEST PASSED' /"
-puts "                       'TEST FAILED' to see per-TB results."
+if {$LM_COMPILE_FAILED ne ""} {
+    puts "run_all.do: stopped. $LM_COMPILE_FAILED failed to compile."
+} else {
+    puts "run_all.do: finished. Search the transcript for 'TEST PASSED' /"
+    puts "                       'TEST FAILED' to see per-TB results."
+}
 puts "==================================================================="

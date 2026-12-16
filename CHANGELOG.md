@@ -42,9 +42,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   runs `sim/questasim/run_all.do`, and exits non-zero unless every run
   listed in `scripts/run_ghdl_tests.py` appears exactly once and passes.
   vsim is found from `--vsim`, `--questa-dir` or `PATH`; the license comes
-  from the environment.
+  from the environment. A `** Error` or `** Fatal` line fails its run, even
+  after `TEST PASSED`. A source or testbench that does not compile fails the
+  regression and is named; `run_all.do` stops there instead of simulating an
+  older compiled copy.
 - `scripts/test_tool_scripts.py`: tests of the synthesis and QuestaSim
-  scripts with fake tools (no vendor tool or license needed).
+  scripts with fake tools (no vendor tool or license needed), also run in CI.
 
 ### Fixed
 

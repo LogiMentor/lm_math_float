@@ -162,8 +162,9 @@ python3 scripts/run_questa_tests.py --questa-dir /path/to/questasim
 
 The Questa runner starts vsim in `build/questasim`, runs
 `sim/questasim/run_all.do`, and exits non-zero unless every run listed in
-`scripts/run_ghdl_tests.py` passes. It takes the license from the
-environment set up for the QuestaSim edition in use.
+`scripts/run_ghdl_tests.py` passes without a Questa `** Error` or `** Fatal`
+line and every file compiles. It takes the license from the environment set
+up for the QuestaSim edition in use.
 
 The GHDL script, the Questa runner and the GitHub Actions workflow all
 require every testbench run to emit `TEST PASSED`. A VHDL `severity failure`, a missing pass marker, or a

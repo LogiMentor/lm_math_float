@@ -194,11 +194,34 @@ class GenericToolSelection(ToolScriptTest):
                 self.assertFalse(output.exists(), "a tool run was prepared")
 
 
+def vcom_lines(name: str, error: str = "") -> list[str]:
+    """What vcom prints for one file, as QuestaSim copies it to stdout."""
+    lines = [f"# vcom -2008 -work work /some where/{name} ", "# ** Note: (vcom-220) 'modelsim.ini' is used."]
+    if error:
+        lines.append(f"# ** Error: /some where/{name}(12): {error}")
+    lines.append(f"# Errors: {1 if error else 0}, Warnings: 0")
+    if error:
+        lines.append("# ** Error: /tools/questa/linux_x86_64/vcom failed.")
+    return lines
+
+
 class QuestaRuns(ToolScriptTest):
-    def run_questa(self, labels: list[str], failing: str = "") -> tuple[int, str]:
-        lines = []
+    def run_questa(
+        self,
+        labels: list[str],
+        failing: str = "",
+        extra: dict[str, list[str]] | None = None,
+        library: list[str] | None = None,
+    ) -> tuple[int, str]:
+        """Run the script on a fake vsim.
+
+        `extra` gives lines to print before the TEST PASSED of a run, and
+        `library` the lines of the library compilation before the first run.
+        """
+        lines = list(library or vcom_lines("lm_math_float_pkg.vhd"))
         for label in labels:
-            lines += [f"== Running {label}", "TEST FAILED" if label == failing else "TEST PASSED: 1 checks"]
+            lines += [f"== Running {label}", *(extra or {}).get(label, vcom_lines(label.split()[0] + ".vhd"))]
+            lines.append("# ** Failure: TEST FAILED" if label == failing else "# ** Note: TEST PASSED: 1 checks")
         launcher = fake_tool(self.folder, "vsim", f"print({chr(10).join(lines)!r})\n")
         stdout = io.StringIO()
         with (
@@ -225,6 +248,43 @@ class QuestaRuns(ToolScriptTest):
                 returncode, output = self.run_questa(runs + [label])
                 self.assertEqual(returncode, 1, output)
                 self.assertIn(f"  - {label}: run 2 times, expected once", output)
+
+    def test_testbench_compile_error_fails_despite_test_passed(self) -> None:
+        runs = questa.expected_runs()
+        for label in (runs[0], runs[-1]):
+            with self.subTest(label=label):
+                name = label.split()[0] + ".vhd"
+                returncode, output = self.run_questa(runs, extra={label: vcom_lines(name, "syntax error")})
+                self.assertEqual(returncode, 1, output)
+                self.assertIn(f"  - {name}: compilation failed: ** Error: ", output)
+                self.assertIn(f"FAIL {label}: error reported: ** Error: ", output)
+
+    def test_source_compile_error_fails_despite_test_passed(self) -> None:
+        library = vcom_lines("lm_math_float_pkg.vhd") + vcom_lines("lm_math_fpu_sum.vhd", "syntax error")
+        returncode, output = self.run_questa(questa.expected_runs(), library=library)
+        self.assertEqual(returncode, 1, output)
+        self.assertIn("  - lm_math_fpu_sum.vhd: compilation failed: ** Error: ", output)
+        self.assertNotIn("lm_math_float_pkg.vhd: compilation failed", output)
+
+    def test_error_or_fatal_during_simulation_fails(self) -> None:
+        runs = questa.expected_runs()
+        for message in ("# ** Error: value out of step", "# ** Fatal: (vsim-3421) Value is out of range."):
+            with self.subTest(message=message):
+                extra = {runs[0]: vcom_lines(runs[0] + ".vhd") + [message]}
+                returncode, output = self.run_questa(runs, extra=extra)
+                self.assertEqual(returncode, 1, output)
+                self.assertIn(f"FAIL {runs[0]}: error reported: {message[2:]}", output)
+                self.assertNotIn("compilation failed", output)
+
+    def test_bare_word_error_is_not_a_failure(self) -> None:
+        runs = questa.expected_runs()
+        normal = [
+            "# ** Note: (vsim-12126) Error and warning message counts have been restored: Errors=0, Warnings=1.",
+            "# ** Note: the error flag is set as expected; no fatal error",
+            "# ** Warning: relative error below the limit",
+        ]
+        returncode, output = self.run_questa(runs, extra={runs[0]: normal})
+        self.assertEqual(returncode, 0, output)
 
 
 if __name__ == "__main__":

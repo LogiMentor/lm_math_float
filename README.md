@@ -169,10 +169,10 @@ The Questa runner starts vsim in `build/questasim`, runs
 `scripts/run_ghdl_tests.py` passes without a Questa `** Error` or `** Fatal`
 line and every file compiles. The Starter Edition is installed with Quartus
 (Lite or Standard) and needs a free license from Intel's self-service
-licensing center; the runner takes it from the usual license environment
-variable, `SALT_LICENSE_SERVER`. The Questa editions that come with Lattice
-Diamond and Microchip Libero are also tested. The tested versions are in
-[`docs/VERIFICATION.md`](docs/VERIFICATION.md).
+licensing center, set through the license environment variable of the release
+in use (see [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)). The Questa editions
+that come with Lattice Diamond and Microchip Libero are also tested. The
+tested versions are in [`docs/VERIFICATION.md`](docs/VERIFICATION.md).
 
 The GHDL script, the Questa runner and the GitHub Actions workflow all
 require every testbench run to emit `TEST PASSED`. A VHDL `severity failure`, a missing pass marker, or a

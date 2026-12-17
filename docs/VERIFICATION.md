@@ -60,11 +60,12 @@ It starts vsim in `build/questasim`, runs `sim/questasim/run_all.do`, and
 exits non-zero unless every run listed in `scripts/run_ghdl_tests.py`
 passes. It is a local check, not part of CI.
 
-| Questa edition | Version | Installed with | Result |
-|---|---|---|---|
-| Intel Questa FPGA Starter Edition (reference) | 2025.2 | Quartus 25.1std | 17 testbenches, 19 runs, 950 checks, all pass |
-| Questa Lattice OEM Edition (also tested) | 2024.2 | Lattice Diamond 3.14 | 17 testbenches, 19 runs, 950 checks, all pass |
-| QuestaSim Pro Microchip Edition (also tested) | 2025.3 | Microchip Libero SoC 2026.1 | 17 testbenches, 19 runs, 950 checks, all pass |
+| Questa edition | Version | Installed with | Host | Result |
+|---|---|---|---|---|
+| Intel Questa FPGA Starter Edition (reference) | 2025.2 | Quartus 25.1std | Linux | 17 testbenches, 19 runs, 950 checks, all pass |
+| Intel Questa FPGA Starter Edition (reference) | 2023.3 | Quartus Prime Lite 23.1std | Windows | 17 testbenches, 19 runs, 950 checks, all pass |
+| Questa Lattice OEM Edition (also tested) | 2024.2 | Lattice Diamond 3.14 | Linux | 17 testbenches, 19 runs, 950 checks, all pass |
+| QuestaSim Pro Microchip Edition (also tested) | 2025.3 | Microchip Libero SoC 2026.1 | Linux | 17 testbenches, 19 runs, 950 checks, all pass |
 
 The Starter Edition is installed with Quartus (Lite or Standard) and needs a
 free license from Intel's self-service licensing center. See the Questa

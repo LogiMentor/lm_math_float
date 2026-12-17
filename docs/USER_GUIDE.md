@@ -153,18 +153,29 @@ Besides GHDL, the supported simulators are the free Questa editions that FPGA
 vendors provide. The reference is Intel Questa FPGA Starter Edition:
 
 1. Install it with Quartus (Lite or Standard). It goes in the `questa_fse`
-   folder of the Quartus installation. Version 2025.2, from Quartus 25.1std,
-   is the tested one; it calls itself "Questa Altera Starter FPGA Edition".
+   folder of the Quartus installation. Version 2025.2 calls itself "Questa
+   Altera Starter FPGA Edition".
 2. Get its free license from Intel's self-service licensing center.
-3. Set the usual license environment variable, `SALT_LICENSE_SERVER`, to that
-   license. The Starter Edition release notes deprecate the older
-   `LM_LICENSE_FILE` and `MGLS_LICENSE_FILE` from version 2025.1.
+3. Set the license environment variable to that license. The variable to use
+   can depend on the release: check the licensing guide of the release in use.
+
+These two setups ran the full suite:
+
+| Starter Edition | Host | License variable set |
+|---|---|---|
+| 2025.2 (Quartus 25.1std) | Linux | `SALT_LICENSE_SERVER` only |
+| 2023.3 (Quartus Prime Lite 23.1std) | Windows | `LM_LICENSE_FILE` only, as a user environment variable, with a machine-specific license file |
+
+The release notes of version 2025.2 say that `LM_LICENSE_FILE` and
+`MGLS_LICENSE_FILE` are deprecated from version 2025.1, in favor of
+`SALT_LICENSE_SERVER`.
 
 Also tested: Questa Lattice OEM Edition 2024.2, in the `questasim` folder of
 Lattice Diamond 3.14, and QuestaSim Pro Microchip Edition 2025.3, in the
 `QuestaSim_Pro` folder of Microchip Libero SoC 2026.1. Give that folder to
-`--questa-dir` and set `SALT_LICENSE_SERVER` to the vendor's license for them
-too: the Microchip edition does not start with only `LM_LICENSE_FILE` set.
+`--questa-dir`. Both ran with `SALT_LICENSE_SERVER` set to the vendor's
+license; in the tested setup the Microchip edition did not start with only
+`LM_LICENSE_FILE` set.
 
 Run the full suite, as a local check (GHDL is the gating simulator):
 

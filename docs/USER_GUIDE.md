@@ -371,10 +371,10 @@ reports under `build/synth/<tool>/<module>/` with any published result.
   ```
 
 - **Diamond and libstdc++.** Preload the system `libstdc++` for Diamond and its
-  bundled Synplify: their bundled copies are older than recent system libraries
-  need. Without it, synthesis stops with messages such as
-  ``version `GLIBCXX_3.4.30' not found``. Set it in the Diamond subshell only,
-  after the setup script. The path depends on the distribution:
+  bundled Synplify: their bundled copies are older than the version that recent
+  system libraries require. Without the preload, synthesis stops with messages
+  such as ``version `GLIBCXX_3.4.30' not found``. Set it in the Diamond
+  subshell only, after the setup script. The path depends on the distribution:
 
   ```sh
   export LD_PRELOAD="/lib/x86_64-linux-gnu/libstdc++.so.6${LD_PRELOAD:+:$LD_PRELOAD}"

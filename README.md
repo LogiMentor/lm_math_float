@@ -170,7 +170,8 @@ The Questa runner starts vsim in `build/questasim`, runs
 line and every file compiles. The Starter Edition is installed with Quartus
 (Lite or Standard) and needs a free license from Intel's self-service
 licensing center; the runner takes it from the usual license environment
-variable, `SALT_LICENSE_SERVER`. The tested version is in
+variable, `SALT_LICENSE_SERVER`. The Questa editions that come with Lattice
+Diamond and Microchip Libero are also tested. The tested versions are in
 [`docs/VERIFICATION.md`](docs/VERIFICATION.md).
 
 The GHDL script, the Questa runner and the GitHub Actions workflow all

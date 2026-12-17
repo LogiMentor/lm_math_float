@@ -160,6 +160,12 @@ vendors provide. The reference is Intel Questa FPGA Starter Edition:
    license. The Starter Edition release notes deprecate the older
    `LM_LICENSE_FILE` and `MGLS_LICENSE_FILE` from version 2025.1.
 
+Also tested: Questa Lattice OEM Edition 2024.2, in the `questasim` folder of
+Lattice Diamond 3.14, and QuestaSim Pro Microchip Edition 2025.3, in the
+`QuestaSim_Pro` folder of Microchip Libero SoC 2026.1. Give that folder to
+`--questa-dir` and set `SALT_LICENSE_SERVER` to the vendor's license for them
+too: the Microchip edition does not start with only `LM_LICENSE_FILE` set.
+
 Run the full suite, as a local check (GHDL is the gating simulator):
 
 ```sh

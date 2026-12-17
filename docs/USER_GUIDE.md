@@ -147,13 +147,24 @@ The regression matrix covers every public source module directly. See
 [`REGRESSION_COVERAGE.md`](REGRESSION_COVERAGE.md) for the module-to-test
 mapping and the non-exhaustive edge cases that remain outside the pass suite.
 
-## QuestaSim / ModelSim Regression
+## Questa Regression
 
-Run the full suite, as a gating check:
+Besides GHDL, the supported simulators are the free Questa editions that FPGA
+vendors provide. The reference is Intel Questa FPGA Starter Edition:
+
+1. Install it with Quartus (Lite or Standard). It goes in the `questa_fse`
+   folder of the Quartus installation. Version 2025.2, from Quartus 25.1std,
+   is the tested one; it calls itself "Questa Altera Starter FPGA Edition".
+2. Get its free license from Intel's self-service licensing center.
+3. Set the usual license environment variable, `SALT_LICENSE_SERVER`, to that
+   license. The Starter Edition release notes deprecate the older
+   `LM_LICENSE_FILE` and `MGLS_LICENSE_FILE` from version 2025.1.
+
+Run the full suite, as a local check (GHDL is the gating simulator):
 
 ```sh
 python3 scripts/run_questa_tests.py
-python3 scripts/run_questa_tests.py --questa-dir /path/to/questasim
+python3 scripts/run_questa_tests.py --questa-dir /path/to/questa_fse
 ```
 
 `scripts/run_questa_tests.py` creates `build/questasim`, starts vsim there
@@ -162,11 +173,10 @@ counts `TEST PASSED` / `TEST FAILED` per run. It exits non-zero unless every
 run listed in `scripts/run_ghdl_tests.py` (`TB_LIST` and `GENERIC_RUNS`)
 passes, appears exactly once, and no other run appears. vsim is found from
 `--vsim`, then `--questa-dir` (the install or `bin` directory; also
-`LM_QUESTA_DIR`), then `PATH`. The license is taken from the environment set up for the QuestaSim
-or ModelSim edition in use (for example `SALT_LICENSE_SERVER` or
-`LM_LICENSE_FILE`); the script never sets it. vsim runs with stdin closed
-and is killed after `--timeout` seconds (default 3600; also
-`LM_QUESTA_TIMEOUT`), which fails the run.
+`LM_QUESTA_DIR`), then `PATH`. The license is taken from the environment; the
+script never sets it. vsim runs with stdin closed and is killed after
+`--timeout` seconds (default 3600; also `LM_QUESTA_TIMEOUT`), which fails the
+run.
 
 A run also fails when its output has a `** Error` or `** Fatal` line, even if
 it ends with `TEST PASSED`. If a source or a testbench does not compile,
@@ -181,7 +191,7 @@ vsim -c -do ../../sim/questasim/run_tb_lm_math_fpu_sum.do -do "quit -f"
 ```
 
 `compile_lib.do` finds the repository from the path of the running `.do`
-file (QuestaSim's `status file`), so the scripts work from any folder.
+file (Questa's `status file`), so the scripts work from any folder.
 Libraries, `modelsim.ini`, waveform files and the transcript go under
 `build/questasim`. vsim writes the first lines of its transcript in the
 folder it starts in, which is why manual runs start in `build/questasim`.
@@ -274,7 +284,7 @@ never shows the numbers of a previous run. Both summaries
 only the modules and tools of the current run: rows of earlier runs are not
 kept. Copy the summaries, or use another `--output-dir`, to keep them.
 
-`scripts/test_tool_scripts.py` checks these rules, and those of the QuestaSim
+`scripts/test_tool_scripts.py` checks these rules, and those of the Questa
 runner, with fake tools. It needs no vendor tool and no license.
 
 ### Generic overrides
@@ -393,8 +403,8 @@ The GitHub Actions workflow runs two jobs:
 | `repo-hygiene` | Verifies license/header/content/history/output hygiene. |
 | `ghdl-regression` | Installs GHDL, checks that `src/` is VHDL-93, runs all self-checking benches and the script tests, then checks that generated files stayed under `build/`. |
 
-The CI is intentionally simulator-open-source-first. QuestaSim scripts remain
-available for local or licensed runs.
+The CI is intentionally simulator-open-source-first. The Questa scripts are
+for local runs with the free Intel Questa FPGA Starter Edition.
 
 ## Integration Checklist
 
@@ -426,6 +436,7 @@ Before publishing from a local working copy:
 3. Install local hooks with
    `pre-commit install --hook-type pre-commit --hook-type commit-msg --hook-type pre-push`.
 4. Run `python3 scripts/run_ghdl_tests.py` on a machine with GHDL.
-5. Run `python3 scripts/run_questa_tests.py` when QuestaSim is available.
+5. Run `python3 scripts/run_questa_tests.py` with Intel Questa FPGA Starter
+   Edition.
 6. Publish only the reviewed public branch. Do not push local archive,
    experiment, or mirror refs to the public repository.

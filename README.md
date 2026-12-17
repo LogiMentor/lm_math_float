@@ -40,11 +40,11 @@ src/
 
 sim/
   tb_lm_math_*.vhd            self-checking VHDL testbenches
-  questasim/                  QuestaSim / ModelSim scripts
+  questasim/                  Questa scripts
 
 scripts/
   run_ghdl_tests.py           GHDL compile-and-run regression
-  run_questa_tests.py         QuestaSim / ModelSim regression
+  run_questa_tests.py         Questa regression
   run_synth_reports.py        local FPGA synthesis/timing summaries
   tool_process.py             runs a vendor tool with a time limit
   test_tool_scripts.py        tests of the Questa and synthesis scripts
@@ -147,24 +147,31 @@ Add `src/*.vhd` to your simulator or synthesis project in this order:
 4. `lm_math_fpu_rounding.vhd`
 5. arithmetic cores and converters
 
+The supported simulators are GHDL, which is the gating simulator used in CI,
+and the free Questa editions that FPGA vendors provide, with Intel Questa FPGA
+Starter Edition as the reference.
+
 For simulation with GHDL:
 
 ```sh
 python3 scripts/run_ghdl_tests.py
 ```
 
-For simulation with QuestaSim or ModelSim:
+For simulation with Intel Questa FPGA Starter Edition:
 
 ```sh
 python3 scripts/run_questa_tests.py
-python3 scripts/run_questa_tests.py --questa-dir /path/to/questasim
+python3 scripts/run_questa_tests.py --questa-dir /path/to/questa_fse
 ```
 
 The Questa runner starts vsim in `build/questasim`, runs
 `sim/questasim/run_all.do`, and exits non-zero unless every run listed in
 `scripts/run_ghdl_tests.py` passes without a Questa `** Error` or `** Fatal`
-line and every file compiles. It takes the license from the environment set
-up for the QuestaSim edition in use.
+line and every file compiles. The Starter Edition is installed with Quartus
+(Lite or Standard) and needs a free license from Intel's self-service
+licensing center; the runner takes it from the usual license environment
+variable, `SALT_LICENSE_SERVER`. The tested version is in
+[`docs/VERIFICATION.md`](docs/VERIFICATION.md).
 
 The GHDL script, the Questa runner and the GitHub Actions workflow all
 require every testbench run to emit `TEST PASSED`. A VHDL `severity failure`, a missing pass marker, or a

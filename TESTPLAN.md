@@ -14,7 +14,7 @@ To re-run everything with GHDL:
 python3 scripts/run_ghdl_tests.py
 ```
 
-To re-run everything with QuestaSim or ModelSim (starts vsim in
+To re-run everything with Intel Questa FPGA Starter Edition (starts vsim in
 `build/questasim` and exits non-zero unless every run passes):
 
 ```

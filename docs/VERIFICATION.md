@@ -33,6 +33,10 @@ module-to-test matrix is in `docs/REGRESSION_COVERAGE.md`.
 
 ## Tooling
 
+The supported simulators are GHDL, which is the gating simulator used in CI,
+and the free Questa editions that FPGA vendors provide, with Intel Questa FPGA
+Starter Edition as the reference.
+
 The primary open-source regression entry point is:
 
 ```sh
@@ -46,8 +50,7 @@ VHDL-2008: it analyzes sources, analyzes and elaborates each testbench, runs the
 simulation, and reports a failed testbench instead of surfacing a Python
 traceback when a GHDL phase fails.
 
-QuestaSim / ModelSim scripts are also provided under `sim/questasim/`. The
-gating run is:
+Questa scripts are also provided under `sim/questasim/`. The full run is:
 
 ```sh
 python3 scripts/run_questa_tests.py
@@ -56,6 +59,14 @@ python3 scripts/run_questa_tests.py
 It starts vsim in `build/questasim`, runs `sim/questasim/run_all.do`, and
 exits non-zero unless every run listed in `scripts/run_ghdl_tests.py`
 passes. It is a local check, not part of CI.
+
+| Questa edition | Version | Installed with | Result |
+|---|---|---|---|
+| Intel Questa FPGA Starter Edition (reference) | 2025.2 | Quartus 25.1std | 17 testbenches, 19 runs, 950 checks, all pass |
+
+The Starter Edition is installed with Quartus (Lite or Standard) and needs a
+free license from Intel's self-service licensing center. See the Questa
+section of `docs/USER_GUIDE.md` for the setup.
 
 Local FPGA synthesis and timing summaries can be collected with:
 

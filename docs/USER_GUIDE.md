@@ -254,6 +254,12 @@ code 0 without a complete utilization report as `fail(no report)`, one
 without a setup timing result as `fail(no timing)`, and any other failure as
 `fail(<exit code>)`.
 
+Killing every process needs `taskkill` on Windows and `ps` on Linux. If
+`taskkill` cannot start, only the launched process is killed: its child
+processes may survive, and keep the tool's output open until they end. If `ps`
+cannot start, only the tool's process group is killed. The timeout message in
+the captured output says which of these happened.
+
 The script captures what each tool prints in `<tool>_stdout.log`, in the
 module's directory. Vivado also writes its own `vivado.log` and `vivado.jou`
 there. At the end, the script prints the last lines of the log and the log

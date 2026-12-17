@@ -78,12 +78,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   error dialog) no longer hangs the script. Every tool runs with stdin
   closed and a time limit (`--timeout`, default 3600 s); when it expires,
   the whole process tree is killed and the row is recorded as
-  `fail(timeout)`. The synthesis script then continues with the next run,
-  and at the end prints the last log lines and the log path of every failed
-  row. A tool that exits with code 0 without a utilization report (Vivado
-  does this when a system library is missing) was recorded as `pass`; it is
-  now `fail(no report)`. With `--keep-build` the old reports of a module are
-  deleted before its tool starts, so they cannot stand in for missing ones.
+  `fail(timeout)`. On Windows, if `taskkill` cannot start, only the launched
+  process is killed and its child processes may survive. The synthesis
+  script then continues with the next run, and at the end prints the last
+  log lines and the log path of every failed row. A tool that exits with
+  code 0 without a utilization report (Vivado does this when a system
+  library is missing) was recorded as `pass`; it is now `fail(no report)`.
+  With `--keep-build` the old reports of a module are deleted before its
+  tool starts, so they cannot stand in for missing ones.
 - `scripts/run_synth_reports.py`, Quartus: Fmax and WNS were those of the
   first operating corner in the reports, not of the worst one. They are now
   the lowest restricted Fmax and the lowest setup slack over all corners in
@@ -97,7 +99,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `<tool>_stdout.log`, and Vivado gets explicit `-log` and `-journal` paths.
 - `scripts/tool_process.py`: the tool's output stream is now closed on every
   path, including a timeout, an exception or an output reader thread that
-  cannot start. In the last case the tool is also killed.
+  cannot start. In the last case the tool is also killed. A cleanup step that
+  fails is reported on stderr; it does not skip the other steps or replace
+  the original exception. Child processes that survive on Windows (see
+  above) can keep the stream open until they end.
 - `scripts/run_synth_reports.py`: on Windows, `--vivado-dir` picked
   Vivado's extensionless `bin/vivado` shell script, which Windows cannot
   start. Only `.bat`, `.exe` and `.cmd` launchers are used on Windows now,

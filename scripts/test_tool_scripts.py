@@ -23,6 +23,7 @@ import threading
 import time
 import unittest
 import warnings
+from collections.abc import Iterator
 from pathlib import Path
 from unittest import mock
 
@@ -396,6 +397,22 @@ class ToolOutputStream(ToolScriptTest):
         if os.name != "nt":  # without taskkill, Windows cannot kill the child process
             self.check_start_failure("no_reader_no_ps", no_thread, ps_runs=False)
 
+    @staticmethod
+    def resource_warnings(caught: list[warnings.WarningMessage]) -> list[str]:
+        """The ResourceWarnings in `caught`, with those of objects that are no longer used.
+
+        What was left open gives its warning when it is deleted. The first
+        pass deletes the process; its warning, and on POSIX a list in
+        subprocess, keep its stdout until the second pass.
+        """
+        messages: list[str] = []
+        for _pass in range(2):
+            gc.collect()
+            messages += [str(item.message) for item in caught if item.category is ResourceWarning]
+            caught.clear()
+            (getattr(subprocess, "_active", None) or []).clear()
+        return messages
+
     def check_start_failure(
         self, name: str, error: BaseException, reader_runs: bool = False, ps_runs: bool = True
     ) -> None:
@@ -445,6 +462,7 @@ class ToolOutputStream(ToolScriptTest):
                 mock.patch.object(threading.Thread, "start", failing_start),
                 contextlib.nullcontext() if ps_runs else no_process,
                 contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()),
                 self.assertRaises(type(error)) as raised,
             ):
                 tool_process.run_tool([launcher], folder, folder / "out.log", 60)
@@ -457,15 +475,7 @@ class ToolOutputStream(ToolScriptTest):
             started.clear()
             for reader in readers:
                 reader.join(30)  # a reader that still runs would give its warnings in a later test
-            # What was left open gives its warning when it is deleted. The
-            # first pass deletes the process; its warning, and on POSIX a list
-            # in subprocess, keep its stdout until the second pass.
-            messages: list[str] = []
-            for _pass in range(2):
-                gc.collect()
-                messages += [str(item.message) for item in caught if item.category is ResourceWarning]
-                caught.clear()
-                (getattr(subprocess, "_active", None) or []).clear()
+            messages = self.resource_warnings(caught)
         with self.subTest(case=name, check="the exception propagates"):
             self.assertIs(raised.exception, error)
         with self.subTest(case=name, check="no process is left"):
@@ -476,6 +486,86 @@ class ToolOutputStream(ToolScriptTest):
             self.assertTrue(closed)
         with self.subTest(case=name, check="no ResourceWarning"):
             self.assertEqual(messages, [])
+
+    # The branches of kill_process_tree to test: that of this platform, and
+    # that of Windows, which works everywhere when taskkill is not started.
+    WINDOWS_BRANCH = sorted({os.name == "nt", True})
+    SLEEPER = (sys.executable, "-c", "import time; time.sleep(8)")
+
+    @contextlib.contextmanager
+    def no_kill_command(self, windows: bool) -> Iterator[list[subprocess.Popen[str]]]:
+        """taskkill and ps cannot be started. Gives the list of the started tools."""
+        started: list[subprocess.Popen[str]] = []
+        real_popen = subprocess.Popen
+
+        def recorded_popen(*args: object, **kwargs: object) -> subprocess.Popen[str]:
+            started.append(real_popen(*args, **kwargs))  # type: ignore[call-overload]
+            return started[-1]
+
+        with (
+            mock.patch.object(tool_process, "is_windows", return_value=windows),
+            mock.patch.object(subprocess, "Popen", recorded_popen),
+            mock.patch.object(subprocess, "run", side_effect=FileNotFoundError("no such command")),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            yield started
+
+    def test_failed_cleanup_keeps_the_original_exception(self) -> None:
+        for windows in self.WINDOWS_BRANCH:
+            error = RuntimeError("can't start new thread")
+            denied = PermissionError("access denied")
+            stderr = io.StringIO()
+            raised: BaseException | None = None
+            real_wait = subprocess.Popen.wait
+            with (
+                mock.patch.object(subprocess.Popen, "kill", side_effect=denied),
+                mock.patch.object(subprocess.Popen, "wait", autospec=True, side_effect=real_wait) as wait,
+                mock.patch.object(os, "killpg", side_effect=denied, create=True),
+                mock.patch.object(threading.Thread, "start", side_effect=error),
+                mock.patch.object(tool_process, "OUTPUT_GRACE_S", 0.5),
+                contextlib.redirect_stderr(stderr),
+                self.no_kill_command(windows) as started,
+            ):
+                try:
+                    tool_process.run_tool(list(self.SLEEPER), self.folder, self.folder / "out.log", 60)
+                except Exception as exc:
+                    raised = exc.with_traceback(None)
+            (proc,) = started
+            assert proc.stdout is not None
+            closed = proc.stdout.closed
+            waits = wait.call_args_list
+            proc.kill()
+            proc.wait()
+            proc.stdout.close()
+            with self.subTest(windows=windows, check="the original exception propagates"):
+                self.assertIs(raised, error)
+            with self.subTest(windows=windows, check="stdout is closed"):
+                self.assertTrue(closed)
+            with self.subTest(windows=windows, check="a bounded wait was attempted"):
+                self.assertEqual(waits, [mock.call(proc, 0.5)])
+            with self.subTest(windows=windows, check="the failures are reported"):
+                self.assertIn("PermissionError('access denied')", stderr.getvalue())
+                self.assertIn("TimeoutExpired", stderr.getvalue())
+
+    def test_timeout_without_the_kill_command(self) -> None:
+        for windows in self.WINDOWS_BRANCH:
+            log_file = self.folder / "out.log"
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                with contextlib.redirect_stderr(io.StringIO()), self.no_kill_command(windows) as started:
+                    run = tool_process.run_tool(list(self.SLEEPER), self.folder, log_file, 1)
+                reaped = [proc.returncode is not None for proc in started]
+                started.clear()
+                messages = self.resource_warnings(caught)
+            with self.subTest(windows=windows, check="result"):
+                self.assertEqual(run, tool_process.ToolRun(None, "timeout"))
+            with self.subTest(windows=windows, check="the process is reaped"):
+                self.assertEqual(reaped, [True])
+            with self.subTest(windows=windows, check="no ResourceWarning"):
+                self.assertEqual(messages, [])
+            with self.subTest(windows=windows, check="the message names the fallback"):
+                killed = "launched process was killed (taskkill" if windows else "tool's process group was killed (ps"
+                self.assertIn(f"after 1 s; only the {killed} failed)", log_file.read_text(encoding="utf-8"))
 
 
 class GenericToolSelection(ToolScriptTest):

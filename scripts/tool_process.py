@@ -7,7 +7,7 @@
 Shared by scripts/run_synth_reports.py and scripts/run_questa_tests.py. The
 tool runs with stdin closed and a time limit. When the limit expires (for
 example because the tool waits on a modal error dialog) its whole process
-tree is killed.
+tree is killed; see kill_process_tree for what happens without taskkill or ps.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -76,38 +77,62 @@ def process_tree(root: int) -> set[int]:
     return tree
 
 
-def kill_process_tree(proc: subprocess.Popen[str]) -> None:
-    """Kill `proc` and every process it started."""
+@contextlib.contextmanager
+def reported(step: str) -> Iterator[None]:
+    """Report a failure of a cleanup step on stderr instead of raising it."""
+    try:
+        yield
+    except Exception as exc:
+        with contextlib.suppress(OSError, ValueError):
+            print(f"warning: cleanup: {step} failed: {exc!r}", file=sys.stderr, flush=True)
+
+
+def kill_process_tree(proc: subprocess.Popen[str]) -> str:
+    """Kill `proc` and every process it started, and wait for `proc`.
+
+    A step that fails is reported and does not stop the next one. Returns a
+    text that says what was killed: without taskkill or ps it is not the
+    whole tree.
+    """
+    killed = "the process tree was killed"
+    tree_killed = False
     if is_windows():
-        with contextlib.suppress(OSError):  # taskkill cannot be started
-            subprocess.run(
+        with reported("taskkill"):
+            result = subprocess.run(
                 ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 check=False,
             )
-        if proc.poll() is None:
-            proc.kill()
-        return
-    for _attempt in range(10):  # again for processes started in the meantime
-        try:
-            tree = process_tree(proc.pid)
-        except OSError:  # ps cannot be started, for example at the process limit
-            with contextlib.suppress(ProcessLookupError, PermissionError):
+            tree_killed = result.returncode == 0 or proc.poll() is not None
+        if not tree_killed:
+            killed = "only the launched process was killed (taskkill failed); its child processes may still run"
+    else:
+        with reported("ps"):
+            for _attempt in range(10):  # again for processes started in the meantime
+                tree = process_tree(proc.pid)
+                for pid in tree:
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                    except (ProcessLookupError, PermissionError):
+                        pass
+                proc.poll()
+                if not tree:
+                    break
+                time.sleep(0.2)
+            tree_killed = proc.poll() is not None
+        if not tree_killed:  # for example at the process limit, where ps cannot start
+            killed = "only the tool's process group was killed (ps failed); other child processes may still run"
+            with reported("killpg"), contextlib.suppress(ProcessLookupError):
                 os.killpg(proc.pid, signal.SIGKILL)
-            break
-        for pid in tree:
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                pass
-        proc.poll()
-        if not tree:
-            break
-        time.sleep(0.2)
     if proc.poll() is None:
-        proc.kill()
+        with reported("kill"):
+            proc.kill()
+    with reported("wait"):
+        proc.wait(OUTPUT_GRACE_S)
+        return killed
+    return "the tool could not be killed and may still run"
 
 
 def copy_output(proc: subprocess.Popen[str], log_file: Path, stdout_taken: threading.Lock) -> None:
@@ -157,15 +182,14 @@ def run_tool(command: list[str], cwd: Path, log_file: Path, timeout_s: float) ->
         return ToolRun(None, "not started")
 
     stdout_taken = threading.Lock()  # see copy_output; never released
-    timed_out = False
+    killed = ""  # what was killed at the time limit
     try:
         reader = threading.Thread(target=copy_output, args=(proc, log_file, stdout_taken), daemon=True)
         reader.start()
         try:
             proc.wait(timeout=timeout_s or None)
         except subprocess.TimeoutExpired:
-            timed_out = True
-            kill_process_tree(proc)
+            killed = kill_process_tree(proc)
         reader.join(OUTPUT_GRACE_S)
         if reader.is_alive():
             kill_process_tree(proc)
@@ -173,16 +197,15 @@ def run_tool(command: list[str], cwd: Path, log_file: Path, timeout_s: float) ->
     except BaseException:
         kill_process_tree(proc)
         if stdout_taken.acquire(blocking=False):  # the reader did not start
-            assert proc.stdout is not None
-            proc.stdout.close()
+            with reported("closing stdout"):
+                assert proc.stdout is not None
+                proc.stdout.close()
         else:
             reader.join(OUTPUT_GRACE_S)
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            proc.wait(OUTPUT_GRACE_S)
         raise
     sys.stdout.flush()
-    if timed_out:
-        note(f"error: timeout: still running after {timeout_s:g} s; the process tree was killed")
+    if killed:
+        note(f"error: timeout: still running after {timeout_s:g} s; {killed}")
         return ToolRun(None, "timeout")
     return ToolRun(proc.returncode)
 

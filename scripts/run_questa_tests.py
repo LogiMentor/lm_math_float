@@ -53,7 +53,10 @@ QUESTA_SUBDIRS = (
 
 LICENSE_VARIABLES = ("SALT_LICENSE_SERVER", "LM_LICENSE_FILE", "MGLS_LICENSE_FILE")
 
-RUN_MARKER = re.compile(r"^== Running (.+?)\s*$")
+# Lines printed by puts have no "# " prefix in the output of vsim -c, but the
+# prefix of other transcript lines is accepted. The end, pass and error
+# markers are searched anywhere in a line.
+RUN_MARKER = re.compile(r"^(?:#\s*)?== Running (.+?)\s*$")
 END_MARKERS = ("run_all.do: finished", "run_all.do: stopped")
 # Questa's own markers. The bare word "error" also appears in normal output
 # ("Errors: 0", "Error and warning message counts have been restored").

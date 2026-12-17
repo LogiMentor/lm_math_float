@@ -42,10 +42,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   runs `sim/questasim/run_all.do`, and exits non-zero unless every run
   listed in `scripts/run_ghdl_tests.py` appears exactly once and passes.
   vsim is found from `--vsim`, `--questa-dir` or `PATH`; the license comes
-  from the environment. A `** Error` or `** Fatal` line fails its run, even
-  after `TEST PASSED`. A source or testbench that does not compile fails the
-  regression and is named; `run_all.do` stops there instead of simulating an
-  older compiled copy.
+  from the environment. Output lines are read with or without Questa's `#`
+  prefix. A `** Error` or `** Fatal` line fails its run, even after `TEST
+  PASSED`. A source or testbench that does not compile fails the regression
+  and is named; `run_all.do` stops there instead of simulating an older
+  compiled copy.
 - `scripts/test_tool_scripts.py`: tests of the synthesis and QuestaSim
   scripts with fake tools (no vendor tool or license needed), also run in CI.
 
@@ -114,9 +115,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   folder outside the repository and created its build folder there. It now
   uses `status file`, the path of the running `.do` file, so the scripts
   work from a fresh checkout and any start folder, and it moves the
-  transcript under `build/questasim`. Resolves "sim/questasim:
-  compile_lib.do resolves the repository root from the wrong path, so the
-  Questa scripts cannot run from a checkout".
+  transcript under `build/questasim`. The other scripts run the
+  `compile_lib.do` next to them, never one in the start folder. Resolves
+  "sim/questasim: compile_lib.do resolves the repository root from the wrong
+  path, so the Questa scripts cannot run from a checkout".
 - `lm_math_fpu_to_fpu`, small-to-large direction: the leading-zero count
   `s_shift` and the exponent subtraction are now sized from the generics.
   `s_shift` was a fixed 7 bits wide, so simulation stopped on a bound check

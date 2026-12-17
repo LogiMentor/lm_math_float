@@ -16,6 +16,7 @@ import csv
 import gc
 import io
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -613,16 +614,23 @@ class QuestaRuns(ToolScriptTest):
         failing: str = "",
         extra: dict[str, list[str]] | None = None,
         library: list[str] | None = None,
+        end: list[str] | None = None,
+        prefixed: bool = False,
     ) -> tuple[int, str]:
         """Run the script on a fake vsim.
 
-        `extra` gives lines to print before the TEST PASSED of a run, and
-        `library` the lines of the library compilation before the first run.
+        `extra` gives lines to print before the TEST PASSED of a run,
+        `library` the lines of the library compilation before the first run
+        and `end` the lines after the last run. With `prefixed`, the lines
+        that run_all.do prints with puts start with "# " too.
         """
         lines = list(library or vcom_lines("lm_math_float_pkg.vhd"))
         for label in labels:
             lines += [f"== Running {label}", *(extra or {}).get(label, vcom_lines(label.split()[0] + ".vhd"))]
             lines.append("# ** Failure: TEST FAILED" if label == failing else "# ** Note: TEST PASSED: 1 checks")
+        lines += end or []
+        if prefixed:
+            lines = [line if line.startswith("#") else f"# {line}" for line in lines]
         launcher = fake_tool(self.folder, "vsim", f"print({chr(10).join(lines)!r})\n")
         stdout = io.StringIO()
         with (
@@ -676,6 +684,38 @@ class QuestaRuns(ToolScriptTest):
                 self.assertEqual(returncode, 1, output)
                 self.assertIn(f"FAIL {runs[0]}: error reported: {message[2:]}", output)
                 self.assertNotIn("compilation failed", output)
+
+    def test_transcript_with_prefixed_markers(self) -> None:
+        runs = questa.expected_runs()
+        error = "** Error: value out of step"
+        for end_marker in ("run_all.do: finished. Search the transcript", "run_all.do: stopped. x.vhd failed"):
+            with self.subTest(case="pass", end_marker=end_marker):
+                returncode, output = self.run_questa(runs, end=[end_marker], prefixed=True)
+                self.assertEqual(returncode, 0, output)
+                self.assertIn(f"{len(runs)} runs, {len(runs)} checks.", output)
+            with self.subTest(case="error after the end marker", end_marker=end_marker):
+                returncode, output = self.run_questa(runs, end=[end_marker, error], prefixed=True)
+                self.assertEqual(returncode, 1, output)
+                self.assertIn(f"  - error outside the test runs: {error}", output)
+                self.assertNotIn("FAIL ", output)
+        for message in (error, "** Fatal: (vsim-3421) Value is out of range."):
+            for line in (message, f"# {message}"):
+                for prefixed in (False, True):
+                    with self.subTest(case="error before TEST PASSED", line=line, prefixed=prefixed):
+                        returncode, output = self.run_questa(runs, extra={runs[0]: [line]}, prefixed=prefixed)
+                        self.assertEqual(returncode, 1, output)
+                        self.assertIn(f"FAIL {runs[0]}: error reported: {message}", output)
+                        self.assertNotIn("not run", output)
+
+    def test_do_files_find_compile_lib_from_their_own_path(self) -> None:
+        # vsim looks for a relative name in its working directory first.
+        do_files = sorted((synth.ROOT / "sim" / "questasim").glob("run_*.do"))
+        self.assertEqual(len(do_files), 18)
+        for path in do_files:
+            with self.subTest(file=path.name):
+                lines = path.read_text(encoding="utf-8").splitlines()
+                calls = [line for line in lines if re.match(r"\s*(do|source)\s", line)]
+                self.assertEqual(calls, ["do [file join [file dirname [status file]] compile_lib.do]"])
 
     def test_bare_word_error_is_not_a_failure(self) -> None:
         runs = questa.expected_runs()

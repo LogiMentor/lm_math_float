@@ -42,7 +42,9 @@ set GENERIC_RUNS [list \
     [list tb_lm_math_fpu_to_fpu_s2l {-gg_sx_din_exp=11 -gg_sx_din_mant=52 -gg_sx_dout_exp=15 -gg_sx_dout_mant=112}] \
 ]
 
-do compile_lib.do
+# From this file's own folder: vsim looks for a relative name in its working
+# directory first.
+do [file join [file dirname [status file]] compile_lib.do]
 
 # keep the script going across the per-TB "severity failure" assertions
 onerror {resume}

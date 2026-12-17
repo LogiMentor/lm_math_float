@@ -6,13 +6,31 @@
 # Sources : ../../src/*.vhd
 # =============================================================================
 
-set SCRIPT_DIR [file normalize [file dirname [info script]]]
+# Locate this script from QuestaSim's "status file", the path of the running
+# .do file. [info script] does not name a .do file run with "do" (it returns
+# the tool's own startup script), so it cannot be used here.
+if {[catch {status file} LM_THIS_DO] || $LM_THIS_DO eq ""} {
+    error "compile_lib.do: cannot find its own path; run it with 'do' from QuestaSim or ModelSim"
+}
+set SCRIPT_DIR [file normalize [file dirname $LM_THIS_DO]]
 set REPO_ROOT  [file normalize [file join $SCRIPT_DIR ../..]]
 set SRC        [file join $REPO_ROOT src]
 set SIM_TB_DIR [file join $REPO_ROOT sim]
 set BUILD_DIR  [file join $REPO_ROOT build questasim]
 
+# Every build product (libraries, modelsim.ini, vsim.wlf, transcript) goes
+# under build/questasim. Redirect the transcript there unless vsim already
+# writes it there (vsim -l build/questasim/transcript, as
+# scripts/run_questa_tests.py does): re-targeting the current file would
+# truncate it. vsim writes the first lines of a transcript started without
+# -l into the folder it was started in.
 file mkdir $BUILD_DIR
+set LM_TRANSCRIPT [file join $BUILD_DIR transcript]
+set LM_CURRENT_TRANSCRIPT [transcript file]
+if {$LM_CURRENT_TRANSCRIPT ne ""
+    && [file normalize $LM_CURRENT_TRANSCRIPT] ne [file normalize $LM_TRANSCRIPT]} {
+    transcript file $LM_TRANSCRIPT
+}
 cd $BUILD_DIR
 
 # wipe previous compilation if present

@@ -14,10 +14,11 @@ To re-run everything with GHDL:
 python3 scripts/run_ghdl_tests.py
 ```
 
-To re-run everything from `sim/questasim/`:
+To re-run everything with QuestaSim or ModelSim (starts vsim in
+`build/questasim` and exits non-zero unless every run passes):
 
 ```
-vsim -c -do "do run_all.do; quit -f"
+python3 scripts/run_questa_tests.py
 ```
 
 Each TB also has its own `run_tb_<name>.do` for focused debug.

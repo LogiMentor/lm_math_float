@@ -46,12 +46,16 @@ VHDL-2008: it analyzes sources, analyzes and elaborates each testbench, runs the
 simulation, and reports a failed testbench instead of surfacing a Python
 traceback when a GHDL phase fails.
 
-QuestaSim / ModelSim scripts are also provided under `sim/questasim/`:
+QuestaSim / ModelSim scripts are also provided under `sim/questasim/`. The
+gating run is:
 
 ```sh
-cd sim/questasim
-vsim -c -do "do run_all.do; quit -f"
+python3 scripts/run_questa_tests.py
 ```
+
+It starts vsim in `build/questasim`, runs `sim/questasim/run_all.do`, and
+exits non-zero unless every run listed in `scripts/run_ghdl_tests.py`
+passes. It is a local check, not part of CI.
 
 Local FPGA synthesis and timing summaries can be collected with:
 
@@ -75,7 +79,8 @@ The CI workflow runs two jobs:
   local path markers, generated output placement, branch names, and commit
   messages;
 - the VHDL-93 check of `src/` and the full GHDL self-checking regression
-  (`scripts/run_ghdl_tests.py`), followed by the same output
+  (`scripts/run_ghdl_tests.py`), then the script tests
+  (`scripts/test_tool_scripts.py`), followed by the same output
   placement check on the post-regression workspace.
 
 The same hygiene script is available locally:

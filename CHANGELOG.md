@@ -25,9 +25,106 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   README-documented values.
 - README: per-module reset contract (reset port, polarity, and strategy for
   every module in `src/`).
+- `scripts/run_synth_reports.py`: `--generic NAME=VALUE`, repeatable, takes
+  a VHDL literal (integer, `std_logic` or boolean) and applies it to every
+  selected module. Each override is checked against the entity declaration
+  of every selected module before any tool runs, then translated for
+  Vivado (`synth_design -generic`) and Quartus (`set_parameter`). Diamond
+  and Libero stop with a "not yet verified" error when `--generic` is
+  given, whether or not they are installed; `--tools auto` includes them, so
+  `--generic` needs `--tools vivado,quartus`. Without `--generic` the
+  generated Vivado and Quartus scripts are unchanged.
+- `scripts/run_synth_reports.py`: the summary gains a `lut_unit` column
+  (LUT6, ALM, LUT4 or 4LUT) and a `generics` column, and the markdown
+  summary a `Generics:` line, so every result names its configuration.
+- `scripts/run_questa_tests.py`: the gating QuestaSim / ModelSim run (local,
+  not CI). It starts vsim in `build/questasim` with its transcript there,
+  runs `sim/questasim/run_all.do`, and exits non-zero unless every run
+  listed in `scripts/run_ghdl_tests.py` appears exactly once and passes.
+  vsim is found from `--vsim`, `--questa-dir` or `PATH`; the license comes
+  from the environment. Output lines are read with or without Questa's `#`
+  prefix. A `** Error` or `** Fatal` line fails its run, even after `TEST
+  PASSED`. A source or testbench that does not compile fails the regression
+  and is named; `run_all.do` stops there instead of simulating an older
+  compiled copy.
+- `scripts/test_tool_scripts.py`: tests of the synthesis and QuestaSim
+  scripts with fake tools (no vendor tool or license needed), also run in CI.
 
 ### Fixed
 
+- `scripts/run_synth_reports.py`: the `lut` column of the summary was
+  always empty (the Vivado pattern did not allow `Slice LUTs*`, and no
+  pattern read Quartus ALMs). Utilization is now read from one named report
+  per vendor: Vivado `utilization.rpt` (post-synthesis), Quartus
+  `<module>.fit.summary` (post-fit), Diamond MAP report (post-map), Libero
+  compile netlist resource report (post-compile). `reg`, `dsp` and `ram`
+  come from the same reports.
+- `scripts/run_synth_reports.py`, Diamond: the default device
+  `LFE5U-25F-6CABGA381C` is not a valid part name; it is now
+  `LFE5U-25F-6BG381C`. On Windows the script looks for `pnmainc`, Diamond's
+  Tcl console there, instead of `diamondc`.
+- `scripts/run_synth_reports.py`, Libero: `new_project` stopped with
+  "directory exists already", because its location was the module directory
+  that the script had created. The project is now created in `project/`
+  under it. The imported SDC is now associated with synthesis,
+  place-and-route and timing verification; before, Libero ignored it and
+  the build had no clock constraint.
+- `scripts/run_synth_reports.py`, Diamond and Libero: the top is now given
+  with its library (`lm_math_float_lib`). Neither tool finds it otherwise,
+  because the sources are not in `work`. Fmax and WNS now come from the
+  place-and-route timing report of each tool; before, Fmax was empty and
+  the Diamond WNS was read from a router table.
+- `scripts/run_synth_reports.py` and `scripts/run_questa_tests.py`: a tool
+  that fails to start or never exits (for example one that waits on an
+  error dialog) no longer hangs the script. Every tool runs with stdin
+  closed and a time limit (`--timeout`, default 3600 s); when it expires,
+  the whole process tree is killed and the row is recorded as
+  `fail(timeout)`. On Windows, if `taskkill` cannot start, only the launched
+  process is killed and its child processes may survive. The synthesis
+  script then continues with the next run, and at the end prints the last
+  log lines and the log path of every failed row. A tool that exits with
+  code 0 without a utilization report (Vivado does this when a system
+  library is missing) was recorded as `pass`; it is now `fail(no report)`.
+  With `--keep-build` the old reports of a module are deleted before its
+  tool starts, so they cannot stand in for missing ones.
+- `scripts/run_synth_reports.py` and `scripts/run_questa_tests.py`:
+  `--timeout`, `LM_SYNTH_TIMEOUT` and `LM_QUESTA_TIMEOUT` reject `nan` and
+  `inf`, which removed the time limit. 0 still means no limit.
+- `scripts/run_synth_reports.py`, Quartus: Fmax and WNS were those of the
+  first operating corner in the reports, not of the worst one. They are now
+  the lowest restricted Fmax and the lowest setup slack over all corners in
+  `<module>.sta.rpt`.
+- `scripts/run_synth_reports.py`: Vivado and Quartus timing was searched in
+  all logs and reports together, so an unrelated line could give the result.
+  Each vendor's timing now comes from one named report, and a row without a
+  setup timing result is `fail(no timing)`.
+- `scripts/run_synth_reports.py`: the captured output of Vivado went to
+  `vivado.log`, the file Vivado itself writes. Captured output now goes to
+  `<tool>_stdout.log`, and Vivado gets explicit `-log` and `-journal` paths.
+- `scripts/tool_process.py`: the tool's output stream is now closed on every
+  path, including a timeout, an exception or an output reader thread that
+  cannot start. In the last case the tool is also killed. A cleanup step that
+  fails is reported on stderr; it does not skip the other steps or replace
+  the original exception. Child processes that survive on Windows (see
+  above) can keep the stream open until they end.
+- `scripts/run_synth_reports.py`: on Windows, `--vivado-dir` picked
+  Vivado's extensionless `bin/vivado` shell script, which Windows cannot
+  start. Only `.bat`, `.exe` and `.cmd` launchers are used on Windows now,
+  for every tool. An explicit path without extension finds the launcher next
+  to it even when no file has the extensionless name; with no launcher there,
+  the script stops with an error that names the path. The install-directory
+  search also covers Diamond's `bin/lin64` and Libero's `Designer/bin` and
+  `Libero/bin`.
+- `sim/questasim/compile_lib.do` located the repository from `[info
+  script]`, which under QuestaSim names the tool's own startup script, not
+  the `.do` file, so every Questa script looked for sources in a fixed
+  folder outside the repository and created its build folder there. It now
+  uses `status file`, the path of the running `.do` file, so the scripts
+  work from a fresh checkout and any start folder, and it moves the
+  transcript under `build/questasim`. The other scripts run the
+  `compile_lib.do` next to them, never one in the start folder. Resolves
+  "sim/questasim: compile_lib.do resolves the repository root from the wrong
+  path, so the Questa scripts cannot run from a checkout".
 - `lm_math_fpu_to_fpu`, small-to-large direction: the leading-zero count
   `s_shift` and the exponent subtraction are now sized from the generics.
   `s_shift` was a fixed 7 bits wide, so simulation stopped on a bound check

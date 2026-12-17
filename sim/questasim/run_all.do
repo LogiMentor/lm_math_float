@@ -6,7 +6,10 @@
 # (severity failure). Inspect the transcript and grep for those markers to
 # see the per-TB outcome. See TESTPLAN.md for the coverage matrix.
 #
-# Usage: vsim -c -do "do run_all.do; quit -f"
+# Usage: python3 scripts/run_questa_tests.py (the gating run: counts every
+# run and exits non-zero unless all pass). By hand, from build/questasim
+# (create it first; vsim writes its transcript in the folder it starts in):
+#   vsim -c -do ../../sim/questasim/run_all.do -do "quit -f"
 # =============================================================================
 
 set TB_LIST [list \
@@ -39,35 +42,53 @@ set GENERIC_RUNS [list \
     [list tb_lm_math_fpu_to_fpu_s2l {-gg_sx_din_exp=11 -gg_sx_din_mant=52 -gg_sx_dout_exp=15 -gg_sx_dout_mant=112}] \
 ]
 
-do compile_lib.do
+# From this file's own folder: vsim looks for a relative name in its working
+# directory first.
+do [file join [file dirname [status file]] compile_lib.do]
 
 # keep the script going across the per-TB "severity failure" assertions
 onerror {resume}
 onbreak {resume}
 
+# Testbench that failed to compile, or empty. The regression stops there: the
+# work library can still hold a copy from an earlier compile, and simulating
+# it would report a result for code that is not the current source.
+set LM_COMPILE_FAILED ""
+
 foreach tb $TB_LIST {
     puts "==================================================================="
     puts "== Running $tb"
     puts "==================================================================="
-    vcom -2008 -work work [file join $SIM_TB_DIR $tb.vhd]
+    if {[catch {vcom -2008 -work work [file join $SIM_TB_DIR $tb.vhd]}]} {
+        set LM_COMPILE_FAILED $tb.vhd
+        break
+    }
     vsim -t ps -voptargs="+acc" work.$tb
     run -all
     quit -sim
 }
 
 foreach run $GENERIC_RUNS {
+    if {$LM_COMPILE_FAILED ne ""} { break }
     set tb       [lindex $run 0]
     set generics [lindex $run 1]
     puts "==================================================================="
     puts "== Running $tb $generics"
     puts "==================================================================="
-    vcom -2008 -work work [file join $SIM_TB_DIR $tb.vhd]
+    if {[catch {vcom -2008 -work work [file join $SIM_TB_DIR $tb.vhd]}]} {
+        set LM_COMPILE_FAILED $tb.vhd
+        break
+    }
     eval vsim -t ps {-voptargs=+acc} $generics work.$tb
     run -all
     quit -sim
 }
 
 puts "==================================================================="
-puts "run_all.do: finished. Search the transcript for 'TEST PASSED' /"
-puts "                       'TEST FAILED' to see per-TB results."
+if {$LM_COMPILE_FAILED ne ""} {
+    puts "run_all.do: stopped. $LM_COMPILE_FAILED failed to compile."
+} else {
+    puts "run_all.do: finished. Search the transcript for 'TEST PASSED' /"
+    puts "                       'TEST FAILED' to see per-TB results."
+}
 puts "==================================================================="

@@ -149,24 +149,42 @@ mapping and the non-exhaustive edge cases that remain outside the pass suite.
 
 ## QuestaSim / ModelSim Regression
 
-Run the full suite:
+Run the full suite, as a gating check:
 
 ```sh
-cd sim/questasim
-vsim -c -do "do run_all.do; quit -f"
+python3 scripts/run_questa_tests.py
+python3 scripts/run_questa_tests.py --questa-dir /path/to/questasim
 ```
 
-Run one bench:
+`scripts/run_questa_tests.py` creates `build/questasim`, starts vsim there
+with `-l build/questasim/transcript`, runs `sim/questasim/run_all.do`, and
+counts `TEST PASSED` / `TEST FAILED` per run. It exits non-zero unless every
+run listed in `scripts/run_ghdl_tests.py` (`TB_LIST` and `GENERIC_RUNS`)
+passes, appears exactly once, and no other run appears. vsim is found from
+`--vsim`, then `--questa-dir` (the install or `bin` directory; also
+`LM_QUESTA_DIR`), then `PATH`. The license is taken from the environment set up for the QuestaSim
+or ModelSim edition in use (for example `SALT_LICENSE_SERVER` or
+`LM_LICENSE_FILE`); the script never sets it. vsim runs with stdin closed
+and is killed after `--timeout` seconds (default 3600; also
+`LM_QUESTA_TIMEOUT`), which fails the run.
+
+A run also fails when its output has a `** Error` or `** Fatal` line, even if
+it ends with `TEST PASSED`. If a source or a testbench does not compile,
+`run_all.do` stops there, so no bench runs on an older compiled copy, and the
+script fails and names the file first.
+
+Run one bench by hand, from `build/questasim` (create it first):
 
 ```sh
-cd sim/questasim
-vsim -c -do "do run_tb_lm_math_fpu_sum.do; quit -f"
+cd build/questasim
+vsim -c -do ../../sim/questasim/run_tb_lm_math_fpu_sum.do -do "quit -f"
 ```
 
-Each `run_tb_*.do` script sources `compile_lib.do`, compiles the matching
-testbench, runs to completion, and relies on the self-checking assertions.
-The scripts keep `work`, `lm_math_float_lib`, `modelsim.ini`, waveform files,
-and transcripts under `build/questasim`.
+`compile_lib.do` finds the repository from the path of the running `.do`
+file (QuestaSim's `status file`), so the scripts work from any folder.
+Libraries, `modelsim.ini`, waveform files and the transcript go under
+`build/questasim`. vsim writes the first lines of its transcript in the
+folder it starts in, which is why manual runs start in `build/questasim`.
 
 ## Local FPGA Synthesis Reports
 
@@ -198,6 +216,7 @@ settings are:
 | `CLOCK_PERIOD_NS` | Clock constraint used for the generated builds. |
 | `TOOL_INSTALL_DIRS` | Vendor install directory or `bin` directory per tool. |
 | `TOOL_EXECUTABLES` | Executable name or absolute path when the default name is not right. |
+| `TOOL_TIMEOUT_S` | Limit in seconds for one tool run (default 3600, 0 for no limit). |
 | `VIVADO_PART` | Xilinx part for Vivado runs. |
 | `QUARTUS_FAMILY`, `QUARTUS_DEVICE` | Intel target for Quartus runs. |
 | `DIAMOND_DEVICE`, `DIAMOND_SYNTH` | Lattice target and synthesis engine. |
@@ -215,6 +234,85 @@ python3 scripts/run_synth_reports.py --libero-dir C:/Microchip/Libero_SoC_v2024.
 Equivalent environment variables are `LM_SYNTH_VIVADO_DIR`,
 `LM_SYNTH_QUARTUS_DIR`, `LM_SYNTH_DIAMOND_DIR`, and `LM_SYNTH_LIBERO_DIR`.
 
+On Windows the script only starts launchers with a `.bat`, `.exe` or `.cmd`
+extension: with `--vivado-dir` it picks `bin/vivado.bat`, not the
+extensionless `bin/vivado` shell script, which Windows cannot start. An
+explicit extensionless path is replaced by a `.bat` / `.exe` / `.cmd` file
+next to it, or stops with an error when there is none. Diamond's Tcl console
+is `pnmainc.exe` on Windows (for example `bin/nt64/pnmainc.exe`) and
+`diamondc` on Linux; the script looks for the one that matches the host.
+
+### Timeouts and failures
+
+Every tool runs with stdin closed and a time limit per run (one module on one
+tool): `--timeout SECONDS`, or `LM_SYNTH_TIMEOUT`, default 3600. This covers a
+tool that waits on an error dialog, which would otherwise block the script.
+When the limit expires, the tool and every process it started are killed, the
+row is recorded as `fail(timeout)`, and the next run starts. A tool that
+cannot be started is recorded as `fail(not started)`, a tool that exits with
+code 0 without a complete utilization report as `fail(no report)`, one
+without a setup timing result as `fail(no timing)`, and any other failure as
+`fail(<exit code>)`.
+
+Killing every process needs `taskkill` on Windows and `ps` on Linux. If
+`taskkill` cannot start, only the launched process is killed: its child
+processes may survive, and keep the tool's output open until they end. If `ps`
+cannot start, only the tool's process group is killed. The timeout message in
+the captured output says which of these happened.
+
+The script captures what each tool prints in `<tool>_stdout.log`, in the
+module's directory. Vivado also writes its own `vivado.log` and `vivado.jou`
+there. At the end, the script prints the last lines of the log and the log
+path for every failed row, and exits with code 1 if there is one. The log is
+`vivado.log` for an error in Vivado, if it wrote one, and the captured output
+in every other case.
+
+`--keep-build` keeps the build directories of earlier runs. The old reports of
+a module that runs again are still deleted before its tool starts, so a row
+never shows the numbers of a previous run. Both summaries
+(`synthesis_summary.csv` and `synthesis_summary.md`) are written again with
+only the modules and tools of the current run: rows of earlier runs are not
+kept. Copy the summaries, or use another `--output-dir`, to keep them.
+
+`scripts/test_tool_scripts.py` checks these rules, and those of the QuestaSim
+runner, with fake tools. It needs no vendor tool and no license.
+
+### Generic overrides
+
+`--generic NAME=VALUE` overrides a generic of the synthesized top. It may be
+repeated, applies to every module selected with `--module`, and takes a VHDL
+literal. Before any tool runs, the script checks each override against the
+entity declaration of every selected module and stops on a name that is not
+declared or a literal that does not fit the declared type:
+
+| Declared type | Literal | Vivado (`synth_design -generic`) | Quartus (`set_parameter`) |
+|---|---|---|---|
+| `integer`, `natural`, `positive` (and ranges) | `8` | `NAME=8` | `8` |
+| `std_logic` | `'0'`, `'1'` | `NAME=1'b0`, `NAME=1'b1` | `'0'`, `'1'` |
+| `boolean` | `true`, `false` | `NAME=1'b1`, `NAME=1'b0` | `true`, `false` |
+
+Other types are rejected. `--generic` is supported on Vivado and Quartus
+only: with Diamond or Libero selected, installed or not, it stops with a "not
+yet verified" error. `--tools auto`, the default, selects all four, so give
+`--tools vivado,quartus`. Quote `std_logic` literals for the shell, for example
+`--generic "g_is_signed='0'"`. The summary records the overrides: a
+`Generics:` line and a `Generics` column in `synthesis_summary.md`, and a
+`generics` column (`NAME=VALUE;NAME=VALUE`, empty for the defaults) in
+`synthesis_summary.csv`. Use a separate `--output-dir` per configuration so
+results are not overwritten.
+
+### Utilization columns
+
+Each vendor's utilization comes from one report, at the stage below. The
+`lut_unit` column names the unit of the `lut` column.
+
+| Tool | Report (under `build/synth/<tool>/<module>/`) | Stage | `lut` (`lut_unit`) | `reg` | `dsp` | `ram` |
+|---|---|---|---|---|---|---|
+| Vivado | `utilization.rpt` | post-synthesis | `Slice LUTs` (LUT6) | `Slice Registers` | `DSPs` | `Block RAM Tile` |
+| Quartus | `<module>.fit.summary` | post-fit | `Logic utilization (in ALMs)` (ALM) | `Total registers` | `Total DSP Blocks` | `Total block memory bits` |
+| Diamond | MAP report (`*.mrp`) | post-map | `Number of LUT4s` (LUT4) | `Number of registers` | `MULT18X18D` | `Number of block RAMs` |
+| Libero | `*_compile_netlist_resources.rpt` | post-compile, before placement | `4LUT` (4LUT) | `DFF` | `Math` | `LSRAM` + `uSRAM` |
+
 Useful commands:
 
 ```sh
@@ -222,13 +320,65 @@ python3 scripts/run_synth_reports.py --emit-only --tools vivado,quartus
 python3 scripts/run_synth_reports.py --module lm_math_fpu_prod
 python3 scripts/run_synth_reports.py --clock-period 5.0
 python3 scripts/run_synth_reports.py --vivado-dir /path/to/Vivado/2024.2
+python3 scripts/run_synth_reports.py --tools vivado,quartus --module lm_math_fpu_prod \
+    --generic "g_mult_vs_logic='1'" --output-dir build/synth_prod_mult
 ```
 
-Fmax is taken from vendor timing reports when present. When only requested
-clock period and slack are available, the script reports an approximate Fmax
-derived from those values. Utilization parsing is best effort because report
-formats differ across tool versions; keep the raw reports under
-`build/synth/<tool>/<module>/` with any published result.
+Fmax and WNS (worst setup slack) of each vendor come from one report, never
+from a log:
+
+| Tool | Report | WNS | Fmax |
+|---|---|---|---|
+| Vivado | `timing.rpt` | WNS of the Design Timing Summary (all corners) | `1 / (period - WNS)`, with the `clk_i` period of the same report |
+| Quartus | `<module>.sta.rpt` | lowest `Setup Summary` slack of all operating corners | lowest `Restricted Fmax` of all operating corners |
+| Diamond | TRACE report (`*.twr`), setup section | first (worst) entry of the `clk_i` frequency preference | maximum frequency of that preference |
+| Libero | `*_max_timing_multi_corner.xml` | worst slack of `clk_i` | `1 / (period - WNS)`, with the period of the same row |
+
+Hold, recovery and removal results are not used. Pulse width tables are not
+used either, but two values include such limits: the Quartus restricted Fmax
+(minimum period and pulse width of the device) and the Diamond preference
+(minimum pulse width of the clock pad). Quartus gives an Fmax for the slow
+corners only.
+
+Utilization is read from the reports in the table in "Utilization columns";
+report formats can change across tool versions, so keep the raw
+reports under `build/synth/<tool>/<module>/` with any published result.
+
+### Linux notes
+
+- **One environment per tool.** Vendor setup scripts overwrite each other's
+  variables, `LM_LICENSE_FILE` in particular, so the last one sourced wins and
+  the other tools lose their license. Run each tool in its own subshell that
+  sources only its own setup script, with one `--output-dir` per tool:
+
+  ```sh
+  ( source /path/to/vivado-setup.sh
+    python3 scripts/run_synth_reports.py --tools vivado \
+        --output-dir build/synth_vivado )
+  ( source /path/to/diamond-setup.sh
+    python3 scripts/run_synth_reports.py --tools diamond \
+        --diamond-dir /path/to/diamond/3.14 --output-dir build/synth_diamond )
+  ```
+
+- **Vivado on a recent distribution.** Vivado can need system libraries that
+  the distribution no longer provides. With Vivado 2024.1 the log then says
+  `libtinfo.so.5: cannot open shared object file`, and Vivado still exits with
+  code 0. The install directory has a copy of these libraries; put it on the
+  library path in the Vivado subshell only:
+
+  ```sh
+  export LD_LIBRARY_PATH="/path/to/Vivado/lib/lnx64.o/Rhel/9${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+  ```
+
+- **Diamond and libstdc++.** Preload the system `libstdc++` for Diamond and its
+  bundled Synplify: their bundled copies are older than the version that recent
+  system libraries require. Without the preload, synthesis stops with messages
+  such as ``version `GLIBCXX_3.4.30' not found``. Set it in the Diamond
+  subshell only, after the setup script. The path depends on the distribution:
+
+  ```sh
+  export LD_PRELOAD="/lib/x86_64-linux-gnu/libstdc++.so.6${LD_PRELOAD:+:$LD_PRELOAD}"
+  ```
 
 Generated outputs are allowed only under `build/`. The repository hygiene
 check fails on known simulator, synthesis, implementation, log, waveform, and
@@ -241,7 +391,7 @@ The GitHub Actions workflow runs two jobs:
 | Job | Purpose |
 |---|---|
 | `repo-hygiene` | Verifies license/header/content/history/output hygiene. |
-| `ghdl-regression` | Installs GHDL, checks that `src/` is VHDL-93, runs all self-checking benches, then checks that generated files stayed under `build/`. |
+| `ghdl-regression` | Installs GHDL, checks that `src/` is VHDL-93, runs all self-checking benches and the script tests, then checks that generated files stayed under `build/`. |
 
 The CI is intentionally simulator-open-source-first. QuestaSim scripts remain
 available for local or licensed runs.
@@ -276,6 +426,6 @@ Before publishing from a local working copy:
 3. Install local hooks with
    `pre-commit install --hook-type pre-commit --hook-type commit-msg --hook-type pre-push`.
 4. Run `python3 scripts/run_ghdl_tests.py` on a machine with GHDL.
-5. Run `vsim -c -do "do run_all.do; quit -f"` when QuestaSim is available.
+5. Run `python3 scripts/run_questa_tests.py` when QuestaSim is available.
 6. Publish only the reviewed public branch. Do not push local archive,
    experiment, or mirror refs to the public repository.

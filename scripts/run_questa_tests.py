@@ -29,7 +29,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True  # keep scripts/ free of __pycache__
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from run_ghdl_tests import GENERIC_RUNS, TB_LIST  # noqa: E402
-from tool_process import exit_on_termination, run_tool  # noqa: E402
+from tool_process import exit_on_termination, run_tool, timeout_seconds  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build" / "questasim"
@@ -166,11 +166,11 @@ def main() -> int:
     )
     parser.add_argument(
         "--timeout",
-        type=float,
-        default=float(os.environ.get("LM_QUESTA_TIMEOUT", "3600")),
+        type=timeout_seconds,  # applied to the default too
+        default=os.environ.get("LM_QUESTA_TIMEOUT", "3600"),
         metavar="SECONDS",
         help="Limit for the whole vsim run; when it expires vsim is killed and the run fails. "
-        "0 for no limit. Default: LM_QUESTA_TIMEOUT or 3600.",
+        "A finite number, 0 or more; 0 for no limit. Default: LM_QUESTA_TIMEOUT or 3600.",
     )
     parser.add_argument(
         "--keep-build",
@@ -178,8 +178,6 @@ def main() -> int:
         help="Keep build/questasim instead of starting from an empty folder",
     )
     args = parser.parse_args()
-    if args.timeout < 0:
-        parser.error("--timeout must be 0 or positive")
 
     vsim = resolve_vsim(args.vsim, args.questa_dir)
     if vsim is None:

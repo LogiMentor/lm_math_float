@@ -12,7 +12,9 @@ tree is killed; see kill_process_tree for what happens without taskkill or ps.
 
 from __future__ import annotations
 
+import argparse
 import contextlib
+import math
 import os
 import platform
 import signal
@@ -43,6 +45,19 @@ class ToolRun:
     @property
     def reason(self) -> str:
         return self.error or str(self.returncode)
+
+
+def timeout_seconds(text: str) -> float:
+    """argparse type of --timeout. Waiting for nan or inf seconds would never end."""
+    try:
+        value = float(text)
+    except ValueError:
+        value = math.nan
+    if not math.isfinite(value) or value < 0:
+        raise argparse.ArgumentTypeError(
+            f"must be a finite number of seconds, 0 or more (0 for no limit), not {text!r}"
+        )
+    return value
 
 
 def is_windows() -> bool:

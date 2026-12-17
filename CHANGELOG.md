@@ -87,6 +87,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   library is missing) was recorded as `pass`; it is now `fail(no report)`.
   With `--keep-build` the old reports of a module are deleted before its
   tool starts, so they cannot stand in for missing ones.
+- `scripts/run_synth_reports.py` and `scripts/run_questa_tests.py`:
+  `--timeout`, `LM_SYNTH_TIMEOUT` and `LM_QUESTA_TIMEOUT` reject `nan` and
+  `inf`, which removed the time limit. 0 still means no limit.
 - `scripts/run_synth_reports.py`, Quartus: Fmax and WNS were those of the
   first operating corner in the reports, not of the worst one. They are now
   the lowest restricted Fmax and the lowest setup slack over all corners in

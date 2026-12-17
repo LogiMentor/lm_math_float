@@ -569,6 +569,60 @@ class ToolOutputStream(ToolScriptTest):
                 self.assertIn(f"after 1 s; only the {killed} failed)", log_file.read_text(encoding="utf-8"))
 
 
+class TimeoutOption(ToolScriptTest):
+    """--timeout, and its environment variable, in both scripts."""
+
+    def run_script(self, script: str, value: str, from_environment: bool) -> tuple[int, str, bool]:
+        """Exit code, output, and whether the tool was started."""
+        started = self.folder / "started"
+        started.unlink(missing_ok=True)
+        launcher = str(fake_tool(self.folder, "tool", f"open({str(started)!r}, 'w').close()\n"))
+        if script == "synth":
+            variable = "LM_SYNTH_TIMEOUT"
+            command = [sys.executable, str(Path(synth.__file__)), "--tools", "vivado", "--vivado", launcher]
+            command += ["--module", TOP, "--output-dir", str(self.folder / "out")]
+        else:
+            variable = "LM_QUESTA_TIMEOUT"
+            code = (
+                "import sys\nfrom pathlib import Path\nsys.dont_write_bytecode = True\n"
+                f"sys.path.insert(0, {str(Path(__file__).resolve().parent)!r})\n"
+                "import run_questa_tests as questa\n"
+                f"questa.BUILD = Path({str(self.folder / 'questasim')!r})\nraise SystemExit(questa.main())\n"
+            )
+            command = [sys.executable, "-c", code, "--vsim", launcher]
+        environment = {name: text for name, text in os.environ.items() if name != variable}
+        if from_environment:
+            environment[variable] = value
+        else:
+            command.append(f"--timeout={value}")
+        result = subprocess.run(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            env=environment,
+            text=True,
+            check=False,
+        )
+        return result.returncode, result.stdout, started.exists()
+
+    def test_only_finite_values_from_zero_are_accepted(self) -> None:
+        for script in ("synth", "questa"):
+            for from_environment in (False, True):
+                for value in ("nan", "inf", "-inf", "-1"):
+                    with self.subTest(script=script, value=value, from_environment=from_environment):
+                        returncode, output, started = self.run_script(script, value, from_environment)
+                        self.assertEqual((returncode, started), (2, False), output)
+                        self.assertIn("argument --timeout: must be a finite number of seconds", output)
+                        self.assertIn(f"not '{value}'", output)
+                for value in ("0", "120"):
+                    with self.subTest(script=script, value=value, from_environment=from_environment):
+                        returncode, output, started = self.run_script(script, value, from_environment)
+                        self.assertTrue(started, output)
+                        self.assertNotEqual(returncode, 2, output)
+                        self.assertNotIn("error: timeout", output)
+
+
 class WindowsLaunchers(ToolScriptTest):
     """An explicit tool path on Windows, where an extensionless file cannot be started."""
 

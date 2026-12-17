@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True  # keep scripts/ free of __pycache__
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from tool_process import exit_on_termination, log_tail, run_tool  # noqa: E402
+from tool_process import exit_on_termination, log_tail, run_tool, timeout_seconds  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -34,7 +34,7 @@ CLOCK_PERIOD_NS = 10.0
 OUTPUT_ROOT = Path("build") / "synth"
 DEFAULT_TOOLS = ("vivado", "quartus", "diamond", "libero")
 # Limit in seconds for one tool run (one module on one tool); 0 for no limit.
-TOOL_TIMEOUT_S = float(os.environ.get("LM_SYNTH_TIMEOUT", "3600"))
+TOOL_TIMEOUT_S = os.environ.get("LM_SYNTH_TIMEOUT", "3600")
 
 TOOL_INSTALL_DIRS = {
     "vivado": os.environ.get("LM_SYNTH_VIVADO_DIR", ""),
@@ -1014,12 +1014,13 @@ def main() -> int:
     parser.add_argument("--libero", default=TOOL_EXECUTABLES["libero"], help="Libero executable name or path")
     parser.add_argument(
         "--timeout",
-        type=float,
+        type=timeout_seconds,  # applied to the default too
         default=TOOL_TIMEOUT_S,
         metavar="SECONDS",
         help=(
             "Limit for one tool run; when it expires the tool is killed, the row is recorded as "
-            "fail(timeout) and the next run starts. 0 for no limit. Default: LM_SYNTH_TIMEOUT or 3600."
+            "fail(timeout) and the next run starts. A finite number, 0 or more; 0 for no limit. "
+            "Default: LM_SYNTH_TIMEOUT or 3600."
         ),
     )
     parser.add_argument(
@@ -1042,8 +1043,6 @@ def main() -> int:
         ),
     )
     args = parser.parse_args()
-    if args.timeout < 0:
-        parser.error("--timeout must be 0 or positive")
 
     commands = {
         "vivado": args.vivado,

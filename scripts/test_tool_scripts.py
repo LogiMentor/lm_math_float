@@ -19,6 +19,8 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 import warnings
 from pathlib import Path
@@ -386,6 +388,94 @@ class ToolOutputStream(ToolScriptTest):
 
     def test_exception(self) -> None:
         self.check_closed("import time\ntime.sleep(60)\n", interrupt=True)
+
+    def test_reader_start_failure(self) -> None:
+        no_thread = RuntimeError("can't start new thread")
+        self.check_start_failure("no_reader", no_thread)
+        self.check_start_failure("reader_running", KeyboardInterrupt(), reader_runs=True)
+        if os.name != "nt":  # without taskkill, Windows cannot kill the child process
+            self.check_start_failure("no_reader_no_ps", no_thread, ps_runs=False)
+
+    def check_start_failure(
+        self, name: str, error: BaseException, reader_runs: bool = False, ps_runs: bool = True
+    ) -> None:
+        """Make Thread.start raise `error` once the tool and its child process run."""
+        folder = self.folder / name
+        folder.mkdir()
+        # Each process appends to its own file for about 10 s, which shows on
+        # every platform whether it is still running.
+        beats = [folder / "tool.beat", folder / "child.beat"]
+        beat = (
+            "import sys, time\n"
+            "for _ in range(200):\n"
+            "    with open(sys.argv[-1], 'a', encoding='utf-8') as file:\n"
+            "        file.write('x')\n"
+            "    time.sleep(0.05)\n"
+        )
+        code = (
+            "import subprocess, sys\n"
+            f"subprocess.Popen([sys.executable, '-c', {beat!r}, {str(beats[1])!r}])\n"
+            f"sys.argv.append({str(beats[0])!r})\n{beat}"
+        )
+        launcher = str(fake_tool(folder, "tool", code))
+        started: list[subprocess.Popen[str]] = []
+        readers: list[threading.Thread] = []
+        real_popen, real_start = subprocess.Popen, threading.Thread.start
+
+        def recorded_popen(command: list[str], *args: object, **kwargs: object) -> subprocess.Popen[str]:
+            proc = real_popen(command, *args, **kwargs)  # type: ignore[call-overload]
+            if command[0] == launcher:
+                started.append(proc)
+            return proc
+
+        def failing_start(thread: threading.Thread) -> None:
+            limit = time.monotonic() + 30
+            while not all(path.exists() for path in beats) and time.monotonic() < limit:
+                time.sleep(0.05)
+            if reader_runs:
+                real_start(thread)
+                readers.append(thread)
+            raise error
+
+        no_process = mock.patch.object(subprocess, "run", side_effect=BlockingIOError("no new process"))
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            with (
+                mock.patch.object(subprocess, "Popen", recorded_popen),
+                mock.patch.object(threading.Thread, "start", failing_start),
+                contextlib.nullcontext() if ps_runs else no_process,
+                contextlib.redirect_stdout(io.StringIO()),
+                self.assertRaises(type(error)) as raised,
+            ):
+                tool_process.run_tool([launcher], folder, folder / "out.log", 60)
+            sizes = [path.stat().st_size for path in beats]
+            time.sleep(0.5)
+            running = [path.stem for path, size in zip(beats, sizes) if path.stat().st_size != size]
+            self.assertEqual(len(started), 1)
+            waited_for = started[0].returncode is not None
+            closed = started[0].stdout is not None and started[0].stdout.closed
+            started.clear()
+            for reader in readers:
+                reader.join(30)  # a reader that still runs would give its warnings in a later test
+            # What was left open gives its warning when it is deleted. The
+            # first pass deletes the process; its warning, and on POSIX a list
+            # in subprocess, keep its stdout until the second pass.
+            messages: list[str] = []
+            for _pass in range(2):
+                gc.collect()
+                messages += [str(item.message) for item in caught if item.category is ResourceWarning]
+                caught.clear()
+                (getattr(subprocess, "_active", None) or []).clear()
+        with self.subTest(case=name, check="the exception propagates"):
+            self.assertIs(raised.exception, error)
+        with self.subTest(case=name, check="no process is left"):
+            self.assertEqual(running, [])
+        with self.subTest(case=name, check="the tool was waited for"):
+            self.assertTrue(waited_for)
+        with self.subTest(case=name, check="stdout is closed"):
+            self.assertTrue(closed)
+        with self.subTest(case=name, check="no ResourceWarning"):
+            self.assertEqual(messages, [])
 
 
 class GenericToolSelection(ToolScriptTest):

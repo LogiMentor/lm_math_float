@@ -96,7 +96,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `vivado.log`, the file Vivado itself writes. Captured output now goes to
   `<tool>_stdout.log`, and Vivado gets explicit `-log` and `-journal` paths.
 - `scripts/tool_process.py`: the tool's output stream is now closed on every
-  path, including a timeout or an exception.
+  path, including a timeout, an exception or an output reader thread that
+  cannot start. In the last case the tool is also killed.
 - `scripts/run_synth_reports.py`: on Windows, `--vivado-dir` picked
   Vivado's extensionless `bin/vivado` shell script, which Windows cannot
   start. Only `.bat`, `.exe` and `.cmd` launchers are used on Windows now,

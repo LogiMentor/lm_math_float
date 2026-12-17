@@ -569,6 +569,48 @@ class ToolOutputStream(ToolScriptTest):
                 self.assertIn(f"after 1 s; only the {killed} failed)", log_file.read_text(encoding="utf-8"))
 
 
+class WindowsLaunchers(ToolScriptTest):
+    """An explicit tool path on Windows, where an extensionless file cannot be started."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        windows = mock.patch.object(synth, "HOST_PLATFORM", "windows")
+        windows.start()
+        self.addCleanup(windows.stop)
+
+    def touch(self, name: str) -> Path:
+        path = synth.abs_path(self.folder / name)
+        path.parent.mkdir(exist_ok=True)
+        path.touch()
+        return path
+
+    def test_launcher_next_to_the_explicit_path_is_found(self) -> None:
+        for suffix in (".exe", ".bat", ".cmd"):
+            for extensionless_exists in (False, True):
+                with self.subTest(suffix=suffix, extensionless_exists=extensionless_exists):
+                    folder = f"{suffix[1:]}_{extensionless_exists}"
+                    launcher = self.touch(f"{folder}/vivado{suffix}")
+                    if extensionless_exists:
+                        self.touch(f"{folder}/vivado")
+                    explicit = str(launcher.with_suffix(""))
+                    self.assertEqual(synth.resolve_tool("vivado", explicit, ""), str(launcher))
+                    self.assertEqual(synth.resolve_tool("vivado", str(launcher), ""), str(launcher))
+
+    def test_no_launcher_is_a_clear_error(self) -> None:
+        for name in ("missing/vivado", "shell_script/vivado"):
+            with self.subTest(name=name):
+                path = synth.abs_path(self.folder / name)
+                if name.startswith("shell_script"):
+                    self.touch(name)
+                message = ""
+                try:
+                    synth.resolve_tool("vivado", str(path), "")
+                except synth.ToolPathError as exc:
+                    message = str(exc)
+                self.assertIn(str(path), message)
+                self.assertIn(".exe, .bat, .cmd", message)
+
+
 class GenericToolSelection(ToolScriptTest):
     def test_unverified_tool_stops_even_when_not_installed(self) -> None:
         installed = fake_tool(self.folder, "silent", "raise SystemExit(0)\n")

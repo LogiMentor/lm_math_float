@@ -107,8 +107,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/run_synth_reports.py`: on Windows, `--vivado-dir` picked
   Vivado's extensionless `bin/vivado` shell script, which Windows cannot
   start. Only `.bat`, `.exe` and `.cmd` launchers are used on Windows now,
-  for every tool. The install-directory search also covers Diamond's
-  `bin/lin64` and Libero's `Designer/bin` and `Libero/bin`.
+  for every tool. An explicit path without extension finds the launcher next
+  to it even when no file has the extensionless name; with no launcher there,
+  the script stops with an error that names the path. The install-directory
+  search also covers Diamond's `bin/lin64` and Libero's `Designer/bin` and
+  `Libero/bin`.
 - `sim/questasim/compile_lib.do` located the repository from `[info
   script]`, which under QuestaSim names the tool's own startup script, not
   the `.do` file, so every Questa script looked for sources in a fixed

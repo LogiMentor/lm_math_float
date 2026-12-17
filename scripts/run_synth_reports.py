@@ -289,16 +289,17 @@ def resolve_tool(tool: str, executable: str, install_dir: str) -> str | None:
     exe_path = Path(executable)
     if executable and (exe_path.is_absolute() or exe_path.parent != Path(".")):
         candidate = abs_path(exe_path)
-        if candidate.exists():
-            if startable(candidate):
-                return str(candidate)
-            for suffix in WINDOWS_LAUNCHER_SUFFIXES:
+        if candidate.exists() and startable(candidate):
+            return str(candidate)
+        if host_is_windows():
+            suffixes = (".exe", ".bat", ".cmd")
+            for suffix in suffixes:
                 sibling = candidate.with_name(candidate.name + suffix)
                 if sibling.exists():
                     return str(sibling)
             raise ToolPathError(
-                f"{tool}: {candidate} has no .bat/.exe/.cmd extension and cannot be "
-                "started on Windows; pass the .bat or .exe launcher instead"
+                f"{tool}: {candidate} does not exist or cannot be started on Windows, and "
+                f"there is no launcher next to it with {', '.join(suffixes)} added to the name"
             )
 
     if install_dir:

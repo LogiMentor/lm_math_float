@@ -235,6 +235,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   even when this check fails.
 - The documented and tested Questa editions are now the free vendor editions,
   with Intel Questa FPGA Starter Edition as the reference.
+- `lm_math_fpu_to_fpu`: the signals used by only one generate branch are
+  declared in that branch, so Synplify no longer reports them as undriven
+  in the other one; no functional change. Resolves "lm_math_fpu_to_fpu:
+  Synplify reports multiple drivers and an undriven signal in the
+  large-to-small path".
 
 ## [1.0.0] - 2026
 

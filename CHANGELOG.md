@@ -233,6 +233,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with `--std=93` (in `build/ghdl93`) and fails if a file is rejected or is
   missing from `SRC_FILES`. The VHDL-2008 regression is unchanged and runs
   even when this check fails.
+- The documented and tested Questa editions are now the free vendor editions,
+  with Intel Questa FPGA Starter Edition as the reference.
 
 ## [1.0.0] - 2026
 

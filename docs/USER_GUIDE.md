@@ -155,9 +155,13 @@ vendors provide. The reference is Intel Questa FPGA Starter Edition:
 1. Install it with Quartus (Lite or Standard). It goes in the `questa_fse`
    folder of the Quartus installation. Version 2025.2 calls itself "Questa
    Altera Starter FPGA Edition".
-2. Get its free license from Intel's self-service licensing center.
-3. Set the license environment variable to that license. The variable to use
-   can depend on the release: check the licensing guide of the release in use.
+2. Get its license file from Intel's self-service licensing center. The
+   license is free but tied to one machine (its network card), so each
+   machine needs its own license file.
+3. Set the license environment variable to that file, in the shell that
+   starts Python (the runner passes its environment to vsim). The variable to
+   use can depend on the release: check the licensing guide of the release in
+   use.
 
 These two setups ran the full suite:
 
@@ -173,16 +177,27 @@ The release notes of version 2025.2 say that `LM_LICENSE_FILE` and
 Also tested: Questa Lattice OEM Edition 2024.2, in the `questasim` folder of
 Lattice Diamond 3.14, and QuestaSim Pro Microchip Edition 2025.3, in the
 `QuestaSim_Pro` folder of Microchip Libero SoC 2026.1. Give that folder to
-`--questa-dir`. Both ran with `SALT_LICENSE_SERVER` set to the vendor's
-license; in the tested setup the Microchip edition did not start with only
-`LM_LICENSE_FILE` set.
+`--questa-dir`. In the tested setup, a floating license served by a license
+server, both ran with `SALT_LICENSE_SERVER` set to that server, and the
+Microchip edition did not start with only `LM_LICENSE_FILE` set to it.
 
-Run the full suite, as a local check (GHDL is the gating simulator):
+Run the full suite, as a local check (GHDL is the gating simulator). On
+Linux:
 
 ```sh
 python3 scripts/run_questa_tests.py
 python3 scripts/run_questa_tests.py --questa-dir /path/to/questa_fse
 ```
+
+On Windows, where `python3` is often missing, use `python`:
+
+```sh
+python scripts/run_questa_tests.py --questa-dir C:/intelFPGA_lite/23.1std/questa_fse
+```
+
+If the license is not valid, vsim stops before any bench runs, with a message
+such as `Unable to checkout 'intelqsimstarter' license`, and the runner
+reports every run as not run and exits with code 1.
 
 `scripts/run_questa_tests.py` creates `build/questasim`, starts vsim there
 with `-l build/questasim/transcript`, runs `sim/questasim/run_all.do`, and

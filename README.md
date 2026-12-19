@@ -84,10 +84,11 @@ no handshake and samples its inputs on each rising edge.
 
 ### Latency Functions
 
-`lm_math_float_pkg` exposes each latency above as a pure function of the core
-generics, so integrators can size alignment delays without copying numbers.
-Pass the same values used to instantiate the core. The `tb_lm_math_latency`
-testbench checks every function against the latency measured on the RTL.
+`lm_math_float_pkg` exposes each fixed latency above as a pure function of
+the core generics, so integrators can size alignment delays without copying
+numbers. Pass the same values used to instantiate the core. The
+`tb_lm_math_latency` testbench checks every function against the latency
+measured on the RTL.
 
 | Module | Function |
 |---|---|

@@ -79,7 +79,8 @@ python3 scripts/run_synth_reports.py --tools auto
 
 This runner is not part of CI because FPGA vendor tools, target devices, and
 licenses are workstation-specific. It writes raw reports plus summary tables
-under `build/synth`.
+under `build/synth`. The results of the release campaign, with the tool
+versions and devices used, are in `docs/SYNTHESIS_RESULTS.md`.
 
 With Diamond and Synplify Pro, the synthesis log of the arithmetic modules
 has many `BN161: Net ... has multiple drivers` warnings, from about 20 to

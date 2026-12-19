@@ -27,6 +27,7 @@
 -- Revision History:
 -- Date  Version  Author      Description
 -- 2026  1.0.0    Logimentor  Initial public release.
+-- 2026  1.1.0    Logimentor  Per-core latency functions.
 --=============================================================================
 
 library ieee;

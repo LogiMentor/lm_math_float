@@ -135,6 +135,7 @@
 -- Revision History:
 -- Date  Version  Author      Description
 -- 2026  1.0.0    Logimentor  Initial public release.
+-- 2026  1.1.0    Logimentor  Rounding, shift width and signal fixes.
 --=============================================================================
 
 library ieee;

@@ -54,6 +54,7 @@ docs/
   USER_GUIDE.md               integration and verification guide
   REGRESSION_COVERAGE.md      module-to-test coverage matrix
   VERIFICATION.md             verification scope and known limits
+  SYNTHESIS_RESULTS.md        synthesis and timing results of the release
 
 CHANGELOG.md                  public release history
 ```
@@ -197,6 +198,11 @@ overrides a generic with a VHDL literal (Vivado and Quartus only); see
 `docs/USER_GUIDE.md`. Edit the configuration
 block at the top of the script for local tool directories, operating system,
 clock period, and target devices.
+
+The synthesis and timing results of the 1.1.0 release on Vivado, Quartus,
+Diamond, and Libero at a 10 ns clock target, including the cores that do not
+close timing there, are in
+[`docs/SYNTHESIS_RESULTS.md`](docs/SYNTHESIS_RESULTS.md).
 
 All local generated outputs are expected under `build/`. The repository
 hygiene check fails if known simulator or FPGA tool outputs appear in the

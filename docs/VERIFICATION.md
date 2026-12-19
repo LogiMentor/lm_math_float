@@ -22,11 +22,13 @@ The regression covers:
 - subnormal and flush-to-zero behavior where documented by each module;
 - complex-product architectures;
 - mid-stream reset behavior for modules that expose `rst_n_i`;
-- the latency of every core, measured from the RTL: 23 `dv_i`-driven DUTs,
-  2 `lm_math_fpu_sqrt` DUTs driven by a held `enable_i`, and
-  `lm_math_fpu_rounding`. 26 checks: 24 against the package latency
-  functions and 2 `lm_math_fpu_sqrt` checks against the README-documented
-  values.
+- latency, measured from the RTL: the nine cores with a latency function
+  are checked against their functions and `lm_math_fpu_sqrt` against the
+  README; `lm_math_fi_mult` and `lm_math_int_div` are not covered. The
+  bench runs 23 `dv_i`-driven DUTs, 2 `lm_math_fpu_sqrt` DUTs driven by a
+  held `enable_i`, and `lm_math_fpu_rounding`, with 26 checks: 24 against
+  the package latency functions and 2 `lm_math_fpu_sqrt` checks against
+  the README-documented values.
 
 Detailed per-test coverage and tolerances are in `TESTPLAN.md`. The
 module-to-test matrix is in `docs/REGRESSION_COVERAGE.md`.

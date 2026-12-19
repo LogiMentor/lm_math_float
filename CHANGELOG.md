@@ -10,6 +10,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Work towards 2.0.0, a breaking release. `docs/MIGRATING_TO_2.md` lists the
+changes a 1.x design needs.
+
+### Removed
+
+- **Breaking.** `lm_math_fpu_prod`: the `g_mult_vs_logic` generic. 1.x
+  accepted only `'1'`.
+- **Breaking.** `lm_math_fpu_sqrt`: the `g_acknowledge_todo` generic. It had
+  no effect.
+- **Breaking.** `lm_math_fpu_div2`: the `g_chunk_size` generic. It had no
+  effect.
+- **Breaking.** `lm_math_float_pkg`: `f_int_to_sl`, `f_divide_by_two`,
+  `f_count_kernel`, `f_bump_left` and `f_bump_right`. No core used them.
+
+### Changed
+
+- **Breaking.** `f_ceil_log2`, `f_div_ceil`, `f_max`, `f_all_ones`,
+  `f_count_delta` and `f_resize_right` move from `lm_math_float_pkg` to the
+  new `lm_math_float_internal_pkg`, which is not part of the API and is
+  analyzed before `lm_math_float_pkg`. A design can now use
+  `lm_math_float_pkg` and lm_util's `lm_util_pkg` with `.all` together:
+  `f_ceil_log2`, `f_div_ceil` and `f_max` no longer hide each other.
+- Source and testbench comments, and `TESTPLAN.md`, no longer cite version
+  numbers from before the public releases.
+- The regression runs `tb_lm_math_fpu_div2` at double precision and
+  `tb_lm_math_fpu_sqrt` at single precision as well as at their defaults.
+  The suite is 17 testbenches, run as 21 simulations, with 998 checks.
+
+Results, latencies and synthesized netlists are unchanged.
+
+### Added
+
+- `docs/MIGRATING_TO_2.md`: migration guide from 1.x to 2.0.
+
 ## [1.1.0] - 2026-12-19
 
 This release adds the latency functions to the package API and collects the

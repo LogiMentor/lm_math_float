@@ -72,7 +72,7 @@
 --     reset-clearable error pipelines (lm_math_fpu_div) do expose
 --     rst_n_i; lm_math_fpu_prod needs neither.
 --
---   s_delta alignment (fixed in 2.0.1):
+--   s_delta alignment:
 --     The legacy code registered s_delta inside proc_delta_count,
 --     which made it lag s_mult_out by one cycle. proc_car_mant_eval
 --     reads s_mult_out / s_car_sum_d / s_delta on the same edge, so
@@ -85,7 +85,7 @@
 --     collapses both cases to 0). A subnormal product preceded by
 --     a normal-magnitude one (e.g. 1.0e-40 * 2.0 after NaN*NaN)
 --     skipped the FTZ clamp and emitted a corrupted output. The
---     2.0.1 fix makes s_delta and s_biased_delta combinational on
+--     fix makes s_delta and s_biased_delta combinational on
 --     s_mult_out so they always correspond to the same vector that
 --     proc_car_mant_eval reads.
 -------------------------------------------------------------------------------
@@ -102,6 +102,7 @@ use ieee.numeric_std.all;
 
 library lm_math_float_lib;
 use lm_math_float_lib.lm_math_float_pkg.all;
+use lm_math_float_lib.lm_math_float_internal_pkg.all;
 
 entity lm_math_fpu_prod is
   generic(
@@ -111,13 +112,6 @@ entity lm_math_fpu_prod is
     g_data_mant     : natural   := 23;
     --* rounding mode
     g_round_mode    : integer   := C_LM_ROUND_NEAREST;
-    --* DEPRECATED, no-op. The legacy module had two architectures
-    --  (embedded multiplier vs. FSM-based logic multiplier) selected
-    --  by this generic. The logic-multiplier branch was never finished
-    --  and was dropped during the 2.0.0 migration. The generic is kept
-    --  here so existing instantiations still analyze; passing any value
-    --  other than '1' triggers an elaboration assertion failure.
-    g_mult_vs_logic : std_logic := '1';
     --* Pipeline stages of the integer multiplier. Must be >= 2: the
     --  s_car_sum_dly shift register is sized for g_pipe_stages stages
     --  of (g_data_exp + 1) bits, and the downstream alignment math
@@ -205,14 +199,6 @@ architecture a_rtl of lm_math_fpu_prod is
                          := (others => '0');
 
 begin
-
-  -- Only the embedded-multiplier branch is implemented; the legacy
-  -- g_mult_vs_logic = '0' (FSM-based logic multiplier) was dropped during
-  -- the migration. Fail at elaboration if instantiated with a different
-  -- value.
-  assert g_mult_vs_logic = '1'
-    report "lm_math_fpu_prod: only g_mult_vs_logic = '1' is supported."
-    severity failure;
 
   -- s_car_sum_dly is sized as g_pipe_stages * (g_data_exp + 1) bits
   -- (one stage per pipeline cycle of lm_math_fi_mult) and shifted by

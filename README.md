@@ -24,7 +24,8 @@ testbenches compile into `work` and are self-checking: each bench reports
 
 ```text
 src/
-  lm_math_float_pkg.vhd       constants and helper functions
+  lm_math_float_internal_pkg.vhd  helper functions of the cores (internal, not API)
+  lm_math_float_pkg.vhd       rounding constants and latency functions
   lm_math_fi_mult.vhd         pipelined unsigned integer multiplier
   lm_math_int_div.vhd         pipelined unsigned integer divider
   lm_math_fpu_rounding.vhd    rounding block
@@ -55,6 +56,7 @@ docs/
   REGRESSION_COVERAGE.md      module-to-test coverage matrix
   VERIFICATION.md             verification scope and known limits
   SYNTHESIS_RESULTS.md        synthesis and timing results of the release
+  MIGRATING_TO_2.md           changes needed to move from 1.x to 2.0
 
 CHANGELOG.md                  public release history
 ```
@@ -72,7 +74,7 @@ no handshake and samples its inputs on each rising edge.
 | Module | Operation | Latency | Notes |
 |---|---|---:|---|
 | `lm_math_fpu_sum` | `a + b` or `a - b` | 10 clocks | Select operation with `g_operation`. |
-| `lm_math_fpu_prod` | `a * b` | `g_pipe_stages + 6` | Uses the embedded-multiplier path. |
+| `lm_math_fpu_prod` | `a * b` | `g_pipe_stages + 6` | Subnormal results flush to signed zero. |
 | `lm_math_fpu_div` | `a / b` | `ceil((g_data_mant + 2) / g_chunk_size) + 7` | Has `rst_n_i`. 14 clocks with the default generics. |
 | `lm_math_fpu_div2` | `a / 2` | 2 clocks | Truncating divide-by-two helper. |
 | `lm_math_fpu_sqrt` | `sqrt(a)` | `g_data_mant + 2` (normal input), 1 clock (special input) | FSM-driven, one active input at a time. Special inputs: zero, infinity, NaN, negative, subnormal. |
@@ -143,11 +145,12 @@ The package defines these constants:
 
 Add `src/*.vhd` to your simulator or synthesis project in this order:
 
-1. `lm_math_float_pkg.vhd`
-2. `lm_math_fi_mult.vhd`
-3. `lm_math_int_div.vhd`
-4. `lm_math_fpu_rounding.vhd`
-5. arithmetic cores and converters
+1. `lm_math_float_internal_pkg.vhd`
+2. `lm_math_float_pkg.vhd`
+3. `lm_math_fi_mult.vhd`
+4. `lm_math_int_div.vhd`
+5. `lm_math_fpu_rounding.vhd`
+6. arithmetic cores and converters
 
 The supported simulators are GHDL, which is the gating simulator used in CI,
 and the free Questa editions that FPGA vendors provide, with Intel Questa FPGA
@@ -211,9 +214,9 @@ repository root or under source/script/documentation directories.
 
 ## Verification Status
 
-The suite contains 17 self-checking testbenches, run as 19 simulations
-(`tb_lm_math_fpu_to_fpu_s2l` runs at three formats), with 950 documented
-checks.
+The suite contains 17 self-checking testbenches, run as 21 simulations
+(`tb_lm_math_fpu_to_fpu_s2l` runs at three formats, `tb_lm_math_fpu_div2`
+and `tb_lm_math_fpu_sqrt` at two), with 998 documented checks.
 Coverage includes direct helper regressions, normal arithmetic, selected IEEE
 special encodings, subnormal and flush-to-zero behavior, conversion
 boundaries, complex-product architectures, mid-stream reset tests for the

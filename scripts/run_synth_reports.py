@@ -69,6 +69,7 @@ LIBERO_SPEED = os.environ.get("LM_SYNTH_LIBERO_SPEED", "-1")
 LIB_NAME = "lm_math_float_lib"
 
 SRC_FILES = [
+    "src/lm_math_float_internal_pkg.vhd",
     "src/lm_math_float_pkg.vhd",
     "src/lm_math_fi_mult.vhd",
     "src/lm_math_int_div.vhd",

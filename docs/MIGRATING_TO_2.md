@@ -1,0 +1,71 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Copyright 2026 Logimentor -->
+
+# Migrating from 1.x to 2.0
+
+2.0.0 is a breaking release. This guide lists what a design written for
+1.x has to change. It grows with each change merged for 2.0.0; until
+2.0.0 is released it describes the state of `main`, not a release.
+
+Every change below shows up as an analysis (compile) or elaboration
+error, never as a silent change of results, unless a section says
+otherwise.
+
+## Removed generics
+
+Delete the association from the generic map. None of these generics had
+any effect in 1.x.
+
+| Core | Removed generic | 1.x behaviour |
+|---|---|---|
+| `lm_math_fpu_prod` | `g_mult_vs_logic` | Only `'1'` was accepted; any other value stopped elaboration. |
+| `lm_math_fpu_sqrt` | `g_acknowledge_todo` | No effect. |
+| `lm_math_fpu_div2` | `g_chunk_size` | No effect. |
+
+A named association to a removed generic is an analysis error that names
+the generic.
+
+`lm_math_fpu_div2` with a positional generic map: `g_round_mode` moves
+from position 4 to position 3. A positional map with four values no
+longer analyzes. A positional map with three values would bind the old
+`g_chunk_size` value to `g_round_mode`; use named association.
+
+## Package functions
+
+`lm_math_float_pkg` now holds only the rounding constants and the
+`f_lm_*_latency` functions.
+
+These functions are removed. No core used them, and there is no
+replacement; copy them from 1.1.0 if a design needs them:
+
+- `f_int_to_sl`
+- `f_divide_by_two`
+- `f_count_kernel`
+- `f_bump_left`
+- `f_bump_right`
+
+These functions moved to `lm_math_float_internal_pkg`, which the cores
+use and which is not part of the API (it may change in any release):
+
+- `f_ceil_log2`
+- `f_div_ceil`
+- `f_max`
+- `f_all_ones`
+- `f_count_delta`
+- `f_resize_right`
+
+A design that called them through `lm_math_float_pkg` gets an analysis
+error naming the function. Use the design's own helpers, or those of
+another package such as lm_util's `lm_util_pkg`, whose `f_ceil_log2`,
+`f_div_ceil` and `f_max` give the same results for the inputs the cores
+use. Do not use `lm_math_float_internal_pkg`.
+
+A design that uses both `lm_math_float_pkg` and `lm_util_pkg` with
+`.all` can now call `f_ceil_log2`, `f_div_ceil` and `f_max` without
+qualified names: in 1.x the two declarations hid each other.
+
+## Compile order
+
+Analyze `lm_math_float_internal_pkg.vhd` first, before
+`lm_math_float_pkg.vhd`. The full order is in the README ("Quick Start")
+and in `docs/USER_GUIDE.md` ("Compile Order").

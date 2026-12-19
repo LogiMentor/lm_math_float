@@ -36,6 +36,7 @@ use ieee.float_pkg.all;
 
 library lm_math_float_lib;
 use lm_math_float_lib.lm_math_float_pkg.all;
+use lm_math_float_lib.lm_math_float_internal_pkg.all;
 
 entity tb_lm_math_fix_to_fpu is
   generic(

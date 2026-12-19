@@ -75,9 +75,6 @@ entity lm_math_fpu_div2 is
     g_data_exp   : natural := 8;
     --* mantissa width of input
     g_data_mant  : natural := 23;
-    --* how many combinatory steps in the integer division (legacy generic,
-    --  used to size the internal dv shift register)
-    g_chunk_size : natural := 25;
     --* rounding mode (kept for API symmetry; current implementation truncates)
     g_round_mode : integer := C_LM_ROUND_NEAREST
   );
@@ -93,9 +90,7 @@ end lm_math_fpu_div2;
 architecture a_rtl of lm_math_fpu_div2 is
 
   -- output appears 2 cycles after dv_i, so the dv shift register only needs
-  -- 2 stages and the sign one stage of alignment. g_chunk_size is kept as a
-  -- generic for API symmetry with lm_math_fpu_div but does not affect this
-  -- module's latency.
+  -- 2 stages and the sign one stage of alignment.
   constant C_DV_DEPTH : natural := 2;
 
   signal s_sign     : std_logic_vector(0 to 1);

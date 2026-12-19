@@ -23,6 +23,7 @@ BUILD = ROOT / "build" / "ghdl"
 BUILD_93 = ROOT / "build" / "ghdl93"
 
 SRC_FILES = [
+    "src/lm_math_float_internal_pkg.vhd",
     "src/lm_math_float_pkg.vhd",
     "src/lm_math_fi_mult.vhd",
     "src/lm_math_int_div.vhd",
@@ -73,6 +74,18 @@ GENERIC_RUNS = [
         "tb_lm_math_fpu_to_fpu_s2l",
         "11/52 -> 15/112",
         ("g_sx_din_exp=11", "g_sx_din_mant=52", "g_sx_dout_exp=15", "g_sx_dout_mant=112"),
+    ),
+    # lm_math_fpu_div2 at double precision (its default is single).
+    (
+        "tb_lm_math_fpu_div2",
+        "11/52",
+        ("g_data_exp=11", "g_data_mant=52"),
+    ),
+    # lm_math_fpu_sqrt at single precision (its default is double).
+    (
+        "tb_lm_math_fpu_sqrt",
+        "8/23",
+        ("g_data_exp=8", "g_data_mant=23"),
     ),
 ]
 

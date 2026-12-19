@@ -23,7 +23,7 @@
 --                  normalizes a single-precision denormal into a
 --                  double-precision normal (via gen_small_to_large's
 --                  shift-and-rebias logic, plus the +-0 zero-detect
---                  leg added in 2.0.1). Compared against
+--                  leg). Compared against
 --                  ieee.float_pkg.resize() within +-2 ULP.
 --
 --              Known legacy limitation: the small -> large path adds

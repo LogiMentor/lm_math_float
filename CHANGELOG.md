@@ -132,6 +132,11 @@ unchanged. Some results change where 1.0.0 was wrong (see Fixed).
 - "Tool scripts: fallback cleanup, launcher search order and Quartus
   discovery". Script follow-ups; none affects the RTL or the regression
   results.
+- The Fmax computed by `scripts/run_synth_reports.py` for Vivado and Libero
+  does not include the tools' minimum-period limits of clock buffers and
+  DSP blocks, so it is too high on rows where no logic path is longer than
+  about 2.2 ns. The published 1.1.0 table in `docs/SYNTHESIS_RESULTS.md` is
+  corrected by hand.
 
 ## [1.0.0] - 2026
 

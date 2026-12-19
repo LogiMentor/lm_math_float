@@ -7,8 +7,9 @@ This page publishes the synthesis and timing results of the `lm_math_float`
 1.1.0 release campaign: the 12 synthesizable tops in `src/` built with their
 default generics on four FPGA vendors, with a 10 ns clock target (100 MHz)
 on `clk_i`. They were produced with `scripts/run_synth_reports.py`, one tool
-per run, on Linux. See `docs/USER_GUIDE.md` for how to reproduce them and for
-the report each column is read from.
+per run, on Linux, except four Fmax values corrected by hand (see the
+notes under the results table). See `docs/USER_GUIDE.md` for how to
+reproduce them and for the report each column is read from.
 
 The figures describe one build of each top on one device with one tool
 version. They are not guarantees and are not comparable across vendors,
@@ -30,6 +31,23 @@ worst setup slack against the 10 ns target. Quartus timing is the worst of
 its four operating corners, and its Fmax the lowest restricted Fmax of the
 slow corners. Utilization is post-synthesis on Vivado, post-fit on Quartus,
 post-map on Diamond and post-compile on Libero.
+
+## What the Timing Figures Cover
+
+- Timing covers register-to-register paths on the single 10 ns clock
+  `clk_i`. No input or output delays are constrained, so paths from input
+  ports and to output ports are not timed.
+- The Libero figures are post-layout, the worst of the three SmartTime
+  operating corners. The dividers (`lm_math_int_div`, `lm_math_fpu_div`)
+  are faster on PolarFire because each iteration maps to a single
+  subtractor on the carry chain, whose carry-out is the compare result;
+  this was checked on the critical path, and Synplify retiming is off.
+- Quartus RAM bits in `lm_math_fi_mult`, `lm_math_fpu_sum`,
+  `lm_math_fpu_prod`, `lm_math_fpu_div` and `lm_math_fpu_mult_cmplx` come
+  from delay lines mapped into block memory (`altshift_taps` inference),
+  which Quartus does by default.
+- Diamond `lm_math_fi_mult` Fmax of 200 MHz is the clock pin pulse width
+  limit, not a logic path.
 
 ## Timing Closure at 10 ns
 
@@ -74,7 +92,7 @@ LSRAM plus uSRAM blocks on Libero.
 
 | Tool | Core | Status | Fmax (MHz) | WNS (ns) | Timing at 10 ns | Logic | Registers | DSP | RAM |
 |---|---|---|---:|---:|---|---:|---:|---:|---:|
-| Vivado | `lm_math_fi_mult` | pass | 509.16 | 8.04 | met | 0 LUT6 | 17 | 2 | 0 |
+| Vivado | `lm_math_fi_mult` | pass | 464.25 \* | 8.04 | met | 0 LUT6 | 17 | 2 | 0 |
 | Vivado | `lm_math_int_div` | pass | 59.39 | -6.84 | **not met** | 1045 LUT6 | 325 | 0 | 0 |
 | Vivado | `lm_math_fpu_rounding` | pass | 232.34 | 5.70 | met | 29 LUT6 | 66 | 0 | 0 |
 | Vivado | `lm_math_fpu_sum` | pass | 164.15 | 3.91 | met | 557 LUT6 | 419 | 0 | 0 |
@@ -110,23 +128,30 @@ LSRAM plus uSRAM blocks on Libero.
 | Diamond | `lm_math_fpu_to_fix` | pass | 150.10 | 3.34 | met | 216 LUT4 | 110 | 0 | 0 |
 | Diamond | `lm_math_fpu_to_fpu` | pass | 109.00 | 0.83 | met | 221 LUT4 | 121 | 0 | 0 |
 | Diamond | `lm_math_fpu_mult_cmplx` | pass | 72.34 | -3.82 | **not met** | 4227 LUT4 | 3025 | 16 | 0 |
-| Libero | `lm_math_fi_mult` | pass | 474.16 | 7.89 | met | 144 4LUT | 257 | 4 | 0 |
+| Libero | `lm_math_fi_mult` | pass | 464.90 \* | 7.89 | met | 144 4LUT | 257 | 4 | 0 |
 | Libero | `lm_math_int_div` | pass | 170.13 | 4.12 | met | 1816 4LUT | 404 | 0 | 0 |
-| Libero | `lm_math_fpu_rounding` | pass | 688.23 | 8.55 | met | 45 4LUT | 66 | 0 | 0 |
+| Libero | `lm_math_fpu_rounding` | pass | 500.00 \* | 8.55 | met | 45 4LUT | 66 | 0 | 0 |
 | Libero | `lm_math_fpu_sum` | pass | 311.04 | 6.79 | met | 1010 4LUT | 540 | 0 | 0 |
 | Libero | `lm_math_fpu_prod` | pass | 164.83 | 3.93 | met | 784 4LUT | 739 | 4 | 0 |
 | Libero | `lm_math_fpu_div` | pass | 164.02 | 3.90 | met | 2634 4LUT | 901 | 0 | 0 |
-| Libero | `lm_math_fpu_div2` | pass | 737.46 | 8.64 | met | 36 4LUT | 66 | 0 | 0 |
+| Libero | `lm_math_fpu_div2` | pass | 500.00 \* | 8.64 | met | 36 4LUT | 66 | 0 | 0 |
 | Libero | `lm_math_fpu_sqrt` | pass | 232.67 | 5.70 | met | 409 4LUT | 233 | 0 | 0 |
 | Libero | `lm_math_fix_to_fpu` | pass | 493.58 | 7.97 | met | 141 4LUT | 98 | 0 | 0 |
 | Libero | `lm_math_fpu_to_fix` | pass | 423.55 | 7.64 | met | 256 4LUT | 123 | 0 | 0 |
 | Libero | `lm_math_fpu_to_fpu` | pass | 282.49 | 6.46 | met | 230 4LUT | 121 | 0 | 0 |
 | Libero | `lm_math_fpu_mult_cmplx` | pass | 176.62 | 4.34 | met | 5144 4LUT | 3029 | 16 | 0 |
 
+\* Fmax corrected by hand. For these four rows Fmax is limited by the
+minimum period of a clock buffer or DSP block reported by the vendor tool
+(Libero SmartTime per-corner frequency; Vivado pulse width table), not by
+a logic path. The generated summary computes `1 / (period - WNS)`, which
+does not include that limit; it gave 509.16 (Vivado `lm_math_fi_mult`),
+474.16 (Libero `lm_math_fi_mult`), 688.23 (Libero `lm_math_fpu_rounding`)
+and 737.46 MHz (Libero `lm_math_fpu_div2`). WNS and the timing closure
+status of these rows are unchanged.
+
 Notes:
 
-- Diamond reports 200 MHz for `lm_math_fi_mult` because of the minimum
-  pulse width of the clock pad; the logic paths are faster.
 - Vivado builds out of context, so the I/O buffers are not counted;
   Quartus, Diamond and Libero place the top with its ports on device pins,
   and Diamond packs some port registers into the I/O cells; its Registers

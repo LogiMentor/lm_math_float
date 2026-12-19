@@ -2,12 +2,13 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Copyright 2026 Logimentor
 -- Testbench  : tb_lm_math_latency
--- Description: Self-checking latency regression. Measures the latency of
---              every core in the RTL and compares it with the matching
---              f_lm_*_latency function of lm_math_float_pkg, or, for
---              lm_math_fpu_sqrt (no function), with the values
---              documented in the README, so the published latencies
---              cannot drift from the RTL.
+-- Description: Self-checking latency regression. Measures the latency on
+--              the RTL. It checks the nine cores with a latency function
+--              against their f_lm_*_latency functions of
+--              lm_math_float_pkg and lm_math_fpu_sqrt (no function)
+--              against the values documented in the README, so the
+--              published latencies cannot drift from the RTL. It does
+--              not cover lm_math_fi_mult and lm_math_int_div.
 --
 --              Latency convention (README.md, "Modules"): the number of
 --              rising clock edges from the edge that accepts the input

@@ -54,6 +54,7 @@ docs/
   USER_GUIDE.md               integration and verification guide
   REGRESSION_COVERAGE.md      module-to-test coverage matrix
   VERIFICATION.md             verification scope and known limits
+  SYNTHESIS_RESULTS.md        synthesis and timing results of the release
 
 CHANGELOG.md                  public release history
 ```
@@ -83,10 +84,11 @@ no handshake and samples its inputs on each rising edge.
 
 ### Latency Functions
 
-`lm_math_float_pkg` exposes each latency above as a pure function of the core
-generics, so integrators can size alignment delays without copying numbers.
-Pass the same values used to instantiate the core. The `tb_lm_math_latency`
-testbench checks every function against the latency measured on the RTL.
+`lm_math_float_pkg` exposes each fixed latency above as a pure function of
+the core generics, so integrators can size alignment delays without copying
+numbers. Pass the same values used to instantiate the core. The
+`tb_lm_math_latency` testbench checks every function against the latency
+measured on the RTL.
 
 | Module | Function |
 |---|---|
@@ -198,6 +200,11 @@ overrides a generic with a VHDL literal (Vivado and Quartus only); see
 block at the top of the script for local tool directories, operating system,
 clock period, and target devices.
 
+The synthesis and timing results of the 1.1.0 release on Vivado, Quartus,
+Diamond, and Libero at a 10 ns clock target, including the cores that do not
+close timing there, are in
+[`docs/SYNTHESIS_RESULTS.md`](docs/SYNTHESIS_RESULTS.md).
+
 All local generated outputs are expected under `build/`. The repository
 hygiene check fails if known simulator or FPGA tool outputs appear in the
 repository root or under source/script/documentation directories.
@@ -211,10 +218,13 @@ Coverage includes direct helper regressions, normal arithmetic, selected IEEE
 special encodings, subnormal and flush-to-zero behavior, conversion
 boundaries, complex-product architectures, mid-stream reset tests for the
 modules that expose `rst_n_i`, and a latency regression that measures the
-latency of every core: 23 `dv_i`-driven DUTs, 2 `lm_math_fpu_sqrt` DUTs
-driven by a held `enable_i`, and `lm_math_fpu_rounding`. 26 checks: 24
-against the package latency functions and 2 `lm_math_fpu_sqrt` checks
-against the README-documented values.
+latency on the RTL. It checks the nine cores with a latency function
+against their functions and `lm_math_fpu_sqrt` against the README; it does
+not cover `lm_math_fi_mult` and `lm_math_int_div`. It runs 23
+`dv_i`-driven DUTs, 2 `lm_math_fpu_sqrt` DUTs driven by a held `enable_i`,
+and `lm_math_fpu_rounding`, with 26 checks: 24 against the package latency
+functions and 2 `lm_math_fpu_sqrt` checks against the README-documented
+values.
 
 Detailed per-test coverage, tolerances, and known gaps are in
 [`TESTPLAN.md`](TESTPLAN.md). The module-to-test matrix is in

@@ -182,18 +182,15 @@ architecture a_rtl of lm_math_fpu_to_fpu is
   constant C_DELTA_BIAS  : integer := C_BIAS_OUT - C_BIAS_IN;
   constant C_MAX_CAR_OUT : integer := 2**g_dout_exp - 2;
 
+  -- signals used by both generate branches; a signal used by one branch
+  -- only is declared in that branch
   signal s_sign_in    : std_logic;
   signal s_car_in     : unsigned(g_din_exp - 1 downto 0);
-  signal s_car_in_d   : unsigned(g_din_exp - 1 downto 0);
   signal s_mant_in    : unsigned(g_din_mant - 1 downto 0);
   signal s_sign_out   : std_logic;
-  signal s_sign_d     : std_logic;
   signal s_car_out    : unsigned(g_dout_exp - 1 downto 0);
   signal s_mant_test  : unsigned(g_dout_mant - 1 downto 0);
   signal s_mant_out   : unsigned(g_dout_mant - 1 downto 0);
-  signal s_car_test_2 : unsigned(g_din_exp - 1 downto 0);
-  signal s_car_test_1 : unsigned(g_dout_exp - 1 downto 0);
-  signal s_delta      : unsigned(g_din_exp - 1 downto 0);
 
 begin
 
@@ -238,6 +235,7 @@ begin
     --  so g_dout_exp may be narrower than the count
     constant C_CAR_W   : natural := f_max(g_dout_exp, C_SHIFT_W);
     signal s_shift     : unsigned(C_SHIFT_W - 1 downto 0);
+    signal s_car_test_1 : unsigned(g_dout_exp - 1 downto 0);
   begin
     proc_align_car_in : process(clk_i)
     begin
@@ -317,6 +315,10 @@ begin
     signal s_kept_ones : std_logic;
     --* round-up of a normal result carries into the exponent
     signal s_rnd_carry : std_logic;
+    signal s_car_in_d   : unsigned(g_din_exp - 1 downto 0);
+    signal s_sign_d     : std_logic;
+    signal s_car_test_2 : unsigned(g_din_exp - 1 downto 0);
+    signal s_delta      : unsigned(g_din_exp - 1 downto 0);
   begin
     s_kept_ones <= '1' when f_resize_right(s_mant_in, g_dout_mant) = C_KEPT_ONES
                    else '0';

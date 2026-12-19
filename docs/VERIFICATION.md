@@ -81,6 +81,17 @@ This runner is not part of CI because FPGA vendor tools, target devices, and
 licenses are workstation-specific. It writes raw reports plus summary tables
 under `build/synth`.
 
+With Diamond and Synplify Pro, the synthesis log of the arithmetic modules
+has many `BN161: Net ... has multiple drivers` warnings, from about 20 to
+several hundred per module (`lm_math_fi_mult`, whose product maps to DSP
+blocks, has one). They name intermediate adder and comparator nets
+created by the Lattice mapper, not signals of the VHDL sources, and point to
+the entity declaration. They were investigated: the final netlists of
+`lm_math_fpu_to_fpu`, `lm_math_fpu_sum` and `lm_math_int_div` have no net
+with more than one driver, and the Microchip mapper (Synplify Pro in Libero)
+reports none for any module. They are expected. The runner does
+not suppress them, so that a real one stays visible.
+
 All generated simulator and implementation outputs are expected under
 `build/`. The hygiene check fails when known output files or tool work
 directories appear elsewhere in the repository.

@@ -18,16 +18,20 @@ unchanged. Some results change where 1.0.0 was wrong (see Fixed).
 
 ### Added
 
-- `lm_math_float_pkg`: one pure function per core that returns its latency
-  from the generics it was instantiated with: `f_lm_fpu_sum_latency`,
+- `lm_math_float_pkg`: nine pure functions that return the latency of a
+  core from the generics it was instantiated with: `f_lm_fpu_sum_latency`,
   `f_lm_fpu_prod_latency`, `f_lm_fpu_div_latency`, `f_lm_fpu_div2_latency`,
   `f_lm_fpu_mult_cmplx_latency`, `f_lm_fpu_rounding_latency`,
   `f_lm_fix_to_fpu_latency`, `f_lm_fpu_to_fix_latency` and
   `f_lm_fpu_to_fpu_latency`. Use them to size alignment delays instead of
   copying numbers. No existing declaration changes. `lm_math_fpu_sqrt` has
-  none, because its latency depends on the input; use `done_o`.
-- New testbenches: `tb_lm_math_latency` measures the latency of every core
-  on the RTL and checks it against the package functions and the README;
+  none, because its latency depends on the input; use `done_o`. The two
+  integer helpers, `lm_math_fi_mult` and `lm_math_int_div`, have none
+  either.
+- New testbenches: `tb_lm_math_latency` measures on the RTL the latency of
+  the nine cores that have a package function and checks it against that
+  function. It also checks `lm_math_fpu_sqrt` against the README values; it
+  does not cover `lm_math_fi_mult` or `lm_math_int_div`.
   `tb_lm_math_fpu_to_fpu_s2l` checks small-to-large conversion bit-exactly
   at three formats. The suite is now 17 testbenches, run as 19 simulations,
   with 950 documented checks (1.0.0: 15 testbenches, 693 checks).
@@ -113,8 +117,10 @@ unchanged. Some results change where 1.0.0 was wrong (see Fixed).
   is `g_pipe_stages + 6`; `lm_math_fpu_div`, `lm_math_fpu_div2`,
   `lm_math_fpu_sqrt` and `lm_math_fpu_mult_cmplx` were also off), with a
   stated latency convention, and a reset contract for every module.
-- Source headers point to the latency convention and to each core's
-  latency function, correcting headers that were off by one clock.
+- The headers of the nine cores with a latency function point to the
+  latency convention and to that function, and the `lm_math_fpu_sqrt`
+  header states its input-dependent latency, correcting headers that were
+  off by one clock.
 - `lm_math_fpu_to_fpu`: the header documents its known limits (see Known
   issues) and that `g_dout_exp` must be at most 30.
 - `docs/USER_GUIDE.md`: Questa setup for the free vendor editions, synthesis
@@ -133,10 +139,10 @@ unchanged. Some results change where 1.0.0 was wrong (see Fixed).
   discovery". Script follow-ups; none affects the RTL or the regression
   results.
 - The Fmax computed by `scripts/run_synth_reports.py` for Vivado and Libero
-  does not include the tools' minimum-period limits of clock buffers and
-  DSP blocks, so it is too high on rows where no logic path is longer than
-  about 2.2 ns. The published 1.1.0 table in `docs/SYNTHESIS_RESULTS.md` is
-  corrected by hand.
+  does not include the minimum period of clock buffers and DSP blocks
+  reported by the tool, so it is overstated when that minimum period is
+  longer than the critical logic path. The published 1.1.0 table in
+  `docs/SYNTHESIS_RESULTS.md` is corrected by hand.
 
 ## [1.0.0] - 2026
 

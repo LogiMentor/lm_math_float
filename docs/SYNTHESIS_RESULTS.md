@@ -34,14 +34,15 @@ post-map on Diamond and post-compile on Libero.
 
 ## What the Timing Figures Cover
 
-- Timing covers register-to-register paths on the single 10 ns clock
-  `clk_i`. No input or output delays are constrained, so paths from input
-  ports and to output ports are not timed.
+- Timing closure is assessed on register-to-register paths on the single
+  10 ns clock `clk_i`. Paths from input ports and to output ports are
+  reported (SmartTime, for example, lists external setup and
+  clock-to-output delays) but not constrained: without input and output
+  delays they have no required time or slack, and they are excluded from
+  the closure assessment.
 - The Libero figures are post-layout, the worst of the three SmartTime
-  operating corners. The dividers (`lm_math_int_div`, `lm_math_fpu_div`)
-  are faster on PolarFire because each iteration maps to a single
-  subtractor on the carry chain, whose carry-out is the compare result;
-  this was checked on the critical path, and Synplify retiming is off.
+  operating corners, with Synplify retiming disabled. They were reproduced
+  independently.
 - Quartus RAM bits in `lm_math_fi_mult`, `lm_math_fpu_sum`,
   `lm_math_fpu_prod`, `lm_math_fpu_div` and `lm_math_fpu_mult_cmplx` come
   from delay lines mapped into block memory (`altshift_taps` inference),

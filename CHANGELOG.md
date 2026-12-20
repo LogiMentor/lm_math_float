@@ -49,6 +49,20 @@ Results, latencies and synthesized netlists are unchanged.
   it stops before any tool starts. Scripts generated without `--generic` are
   unchanged.
 
+### Fixed
+
+- `lm_math_fpu_rounding`: a subnormal whose round-up carries into the
+  hidden bit now gives the smallest normal (biased exponent 1, mantissa
+  0). It gave 1.5 times that value: the exponent was right but the
+  mantissa's top bit was set. `lm_math_fpu_div` was affected when a
+  quotient rounds from the subnormal range up to the smallest normal; for
+  example `3F7FFFFF / 7E800000` gave `00C00000` instead of `00800000`.
+  `lm_math_fpu_sum`, `lm_math_fpu_prod` and `lm_math_fpu_mult_cmplx` never
+  reach this case. Resolves "lm_math_fpu_rounding: a subnormal that rounds
+  up to the smallest normal gets a wrong mantissa". The regression also runs
+  `tb_lm_math_fpu_div` at 4/3; the suite is now 17 testbenches, run as 22
+  simulations, with 1022 checks.
+
 ## [1.1.0] - 2026-12-19
 
 This release adds the latency functions to the package API and collects the

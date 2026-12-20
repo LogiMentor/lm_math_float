@@ -6,9 +6,9 @@
 This matrix maps every public source module to a self-checking regression.
 The suite is intended to cover every documented module contract and edge-case
 class, not every possible input bit pattern. It has 17 testbenches, run
-as 21 simulations (`tb_lm_math_fpu_to_fpu_s2l` at three formats,
-`tb_lm_math_fpu_div2` and `tb_lm_math_fpu_sqrt` at two), with 998
-checks; `TESTPLAN.md` gives the count per testbench.
+as 22 simulations (`tb_lm_math_fpu_to_fpu_s2l` at three formats,
+`tb_lm_math_fpu_div`, `tb_lm_math_fpu_div2` and `tb_lm_math_fpu_sqrt` at
+two), with 1022 checks; `TESTPLAN.md` gives the count per testbench.
 
 | Source module | Direct regression | Additional exercised through | Covered classes |
 |---|---|---|---|
@@ -16,10 +16,10 @@ checks; `TESTPLAN.md` gives the count per testbench.
 | `lm_math_float_internal_pkg` (internal) | `tb_lm_math_float_pkg` | `lm_math_fpu_sum`, `lm_math_fpu_prod`, `lm_math_fpu_div`, `lm_math_int_div`, `lm_math_fix_to_fpu`, `lm_math_fpu_to_fpu`; `lm_math_fpu_mult_cmplx` through `lm_math_fpu_prod` | Sizing helpers, bit helper, count helper, resize-right behavior on explicit `downto` vectors. |
 | `lm_math_fi_mult` | `tb_lm_math_fi_mult` | `lm_math_fpu_prod`, `lm_math_fpu_mult_cmplx` | Zero/one/max/asymmetric operands, full product, right-aligned truncation, `g_pipe_stages=0` and `g_pipe_stages=2`. |
 | `lm_math_int_div` | `tb_lm_math_int_div` | `lm_math_fpu_div` | Zero dividend, dividend less/equal/greater than divisor, non-power-of-two divisors, non-even chunking, chunk sizes 1 and 4. |
-| `lm_math_fpu_rounding` | `tb_lm_math_fpu_rounding` | sum/product/division paths | Four rounding modes, sign x guard matrix, mantissa overflow exponent bump, denormal becoming normal. |
+| `lm_math_fpu_rounding` | `tb_lm_math_fpu_rounding` | sum/product/division paths | Four rounding modes, sign x guard matrix, mantissa overflow exponent bump, subnormal rounding up to the smallest normal in every mode and sign that rounds up, subnormal round-up that stays subnormal. |
 | `lm_math_fpu_sum` | `tb_lm_math_fpu_sum` | `lm_math_fpu_mult_cmplx` | Add/subtract, normal vectors, exact cancellation, alignment saturation, special-input error bits, denormal arithmetic, `dv_pre_o` invariant. |
 | `lm_math_fpu_prod` | `tb_lm_math_fpu_prod` | `lm_math_fpu_mult_cmplx` | Normal product, special-input error bits, FTZ products, subnormal-input normal-result rescue cases, bit-exact exponent-range boundaries (largest finite binade, overflow, FTZ boundary). |
-| `lm_math_fpu_div` | `tb_lm_math_fpu_div`, `tb_lm_math_fpu_div_rst` | none | Normal division, special-input error bits, divide-by-zero, over-range, denormal/boundary paths, valid-pipeline start-up and reset clearing, clean recovery after mid-stream reset. |
+| `lm_math_fpu_div` | `tb_lm_math_fpu_div`, `tb_lm_math_fpu_div_rst` | none | Normal division, special-input error bits, divide-by-zero, over-range, denormal/boundary paths, quotient rounding from the subnormal range up to the smallest normal (bit-exact, also at 4/3), valid-pipeline start-up and reset clearing, clean recovery after mid-stream reset. |
 | `lm_math_fpu_div2` | `tb_lm_math_fpu_div2` | none | Normal divide-by-two, exponent boundaries, denormal-magnitude cases, negative denormal sign propagation, raw negative zero pattern. Also run at double precision, where all inputs are normals or signed zeros (no subnormal path). |
 | `lm_math_fpu_sqrt` | `tb_lm_math_fpu_sqrt`, `tb_lm_math_fpu_sqrt_rst` | none | Normal square root, back-to-back operation, zero/infinity/NaN/negative/denormal special cases, mid-stream reset recovery. Also run at single precision, where the 1e±100 and 1e±300 inputs become +0 or +inf. |
 | `lm_math_fpu_mult_cmplx` | `tb_lm_math_fpu_mult_cmplx` | none | 3- and 4-multiplier architectures, normal complex products, special operands in every component position, denormal/boundary behavior. |

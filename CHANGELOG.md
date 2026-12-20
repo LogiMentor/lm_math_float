@@ -36,9 +36,12 @@ changes a 1.x design needs.
   numbers from before the public releases.
 - The regression runs `tb_lm_math_fpu_div2` at double precision and
   `tb_lm_math_fpu_sqrt` at single precision as well as at their defaults.
-  The suite is 17 testbenches, run as 21 simulations, with 998 checks.
+  After the M1 cleanup of the "2.0.0 plan" the suite was 17 testbenches,
+  run as 21 simulations, with 998 checks (for the current totals see
+  Fixed).
 
-Results, latencies and synthesized netlists are unchanged.
+The M1 cleanup (Removed and Changed above) leaves results, latencies and
+synthesized netlists unchanged. The fix under Fixed changes results.
 
 ### Added
 
@@ -48,6 +51,20 @@ Results, latencies and synthesized netlists are unchanged.
   Synplify options file), as on Vivado and Quartus. With Diamond's LSE flow
   it stops before any tool starts. Scripts generated without `--generic` are
   unchanged.
+
+### Fixed
+
+- `lm_math_fpu_rounding`: a subnormal whose round-up carries into the
+  hidden bit now gives the smallest normal (biased exponent 1, mantissa
+  0). It gave 1.5 times that value: the exponent was right but the
+  mantissa's top bit was set. `lm_math_fpu_div` was affected when a
+  quotient rounds from the subnormal range up to the smallest normal; for
+  example `3F7FFFFF / 7E800000` gave `00C00000` instead of `00800000`.
+  `lm_math_fpu_sum`, `lm_math_fpu_prod` and `lm_math_fpu_mult_cmplx` never
+  reach this case. Resolves "lm_math_fpu_rounding: a subnormal that rounds
+  up to the smallest normal gets a wrong mantissa". The regression also runs
+  `tb_lm_math_fpu_div` at 4/3; the suite is now 17 testbenches, run as 22
+  simulations, with 1022 checks.
 
 ## [1.1.0] - 2026-12-19
 

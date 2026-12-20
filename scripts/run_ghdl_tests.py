@@ -87,6 +87,13 @@ GENERIC_RUNS = [
         "8/23",
         ("g_data_exp=8", "g_data_mant=23"),
     ),
+    # lm_math_fpu_div at 4/3: only the width-generic promotion phase runs,
+    # a quotient that rounds from the subnormal range to the smallest normal.
+    (
+        "tb_lm_math_fpu_div",
+        "4/3",
+        ("g_data_exp=4", "g_data_mant=3"),
+    ),
 ]
 
 

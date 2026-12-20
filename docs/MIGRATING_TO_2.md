@@ -64,6 +64,16 @@ A design that uses both `lm_math_float_pkg` and `lm_util_pkg` with
 `.all` can now call `f_ceil_log2`, `f_div_ceil` and `f_max` without
 qualified names: in 1.x the two declarations hid each other.
 
+## Changed results
+
+These fixes change results where 1.x was wrong. They need no change to a
+design, but golden vectors recorded with 1.x differ.
+
+| Core | Inputs | 1.x result | 2.0 result |
+|---|---|---|---|
+| `lm_math_fpu_rounding` | A subnormal (`car_i = 0`) whose round-up carries into the hidden bit | 1.5 × the smallest normal (mantissa top bit set) | the smallest normal |
+| `lm_math_fpu_div` | A quotient that rounds from the subnormal range up to the smallest normal, for example `3F7FFFFF / 7E800000` at single precision | `00C00000` | `00800000` |
+
 ## Compile order
 
 Analyze `lm_math_float_internal_pkg.vhd` first, before

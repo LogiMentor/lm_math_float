@@ -87,12 +87,25 @@ GENERIC_RUNS = [
         "8/23",
         ("g_data_exp=8", "g_data_mant=23"),
     ),
-    # lm_math_fpu_div at 4/3: only the width-generic promotion phase runs,
-    # a quotient that rounds from the subnormal range to the smallest normal.
+    # lm_math_fpu_div at 4/3: only the width-generic phases run (a quotient
+    # that rounds from the subnormal range to the smallest normal, and exact
+    # quotients that check the result exponent).
     (
         "tb_lm_math_fpu_div",
         "4/3",
         ("g_data_exp=4", "g_data_mant=3"),
+    ),
+    # lm_math_fpu_div with a single-stage integer divider
+    # (g_chunk_size >= g_data_mant + 2), at 3/2 and at single precision.
+    (
+        "tb_lm_math_fpu_div",
+        "3/2, g_chunk_size=4",
+        ("g_data_exp=3", "g_data_mant=2", "g_chunk_size=4"),
+    ),
+    (
+        "tb_lm_math_fpu_div",
+        "8/23, g_chunk_size=25",
+        ("g_chunk_size=25",),
     ),
 ]
 

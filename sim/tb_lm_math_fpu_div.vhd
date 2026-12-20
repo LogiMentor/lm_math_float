@@ -35,10 +35,23 @@
 --                  operands are 3F7FFFFF / 7E800000 (BF7FFFFF for the
 --                  negative vector); at 4/3 they are 37 / 68 (B7).
 --
+--                * 9 exponent vectors (phase E), built from raw fields:
+--                  quotients that are exactly representable, so dout
+--                  is compared bit-exact in every rounding mode, and
+--                  error_o must be all-zero. They cover both
+--                  normalization branches of proc_pre_final (integer
+--                  quotient MSB 1 and 0), the largest normal, the
+--                  smallest normal and an exact subnormal result.
+--                  Vectors 7 and 8 (integer quotient MSB 0) need
+--                  g_data_mant >= 3 and are skipped below that.
+--
 --              The normal, special and denormal phases use real-valued
 --              stimuli chosen for single precision. They run only at
 --              g_data_exp = 8, g_data_mant = 23; at any other format
---              only phase P runs.
+--              only phases P and E run. The regression also runs the
+--              bench with a single-stage integer divider
+--              (g_chunk_size >= g_data_mant + 2): 3/2 with
+--              g_chunk_size = 4 and 8/23 with g_chunk_size = 25.
 --
 --              error_o layout (per lm_math_fpu_div):
 --                bit 0 : A finite, B = +/-inf (result is 0)
@@ -75,6 +88,7 @@ architecture tb of tb_lm_math_fpu_div is
   constant C_N_SPEC : natural := 15;
   constant C_N_DENO : natural := 9;
   constant C_N_PROM : natural := 2;
+  constant C_N_EXP  : natural := 9;
   --* the real-valued phases (normal, special, denormal) hold only at
   --  single precision
   constant C_SINGLE : boolean := (g_data_exp = 8) and (g_data_mant = 23);
@@ -275,6 +289,66 @@ architecture tb of tb_lm_math_fpu_div is
     return v;
   end function;
 
+  --* Phase E helpers. f_raw builds a value from its fields; frac3 is
+  --  the top three fraction bits (bit 2 = 0.5, bit 1 = 0.25, bit 0 =
+  --  0.125); bit 0 is dropped when g_data_mant < 3.
+  function f_raw(sign : std_logic; car : natural; frac3 : natural;
+                 all_ones : boolean := false) return std_logic_vector is
+    variable v_f : std_logic_vector(2 downto 0);
+    variable v   : std_logic_vector(C_W - 1 downto 0) := (others => '0');
+  begin
+    v_f := std_logic_vector(to_unsigned(frac3, 3));
+    v(C_W - 1)                    := sign;
+    v(C_W - 2 downto g_data_mant) := std_logic_vector(to_unsigned(car, g_data_exp));
+    if all_ones then
+      v(g_data_mant - 1 downto 0) := (others => '1');
+    else
+      v(g_data_mant - 1) := v_f(2);
+      v(g_data_mant - 2) := v_f(1);
+      if g_data_mant >= 3 then
+        v(g_data_mant - 3) := v_f(0);
+      end if;
+    end if;
+    return v;
+  end function;
+
+  --* Phase E vectors: dividend (sel = 0), divisor (sel = 1) and
+  --  exact quotient (sel = 2). C_BIAS is the biased exponent of 1.0;
+  --  2 * C_BIAS is the largest finite biased exponent.
+  function f_exp_vec(i : natural; sel : natural) return std_logic_vector is
+    type t_vec3 is array (0 to 2) of std_logic_vector(C_W - 1 downto 0);
+    variable v : t_vec3;
+  begin
+    case i is
+      when 0 =>  -- 1.0 / 1.0 = 1.0
+        v := (f_raw('0', C_BIAS, 0), f_raw('0', C_BIAS, 0), f_raw('0', C_BIAS, 0));
+      when 1 =>  -- 2.0 / 1.0 = 2.0
+        v := (f_raw('0', C_BIAS + 1, 0), f_raw('0', C_BIAS, 0), f_raw('0', C_BIAS + 1, 0));
+      when 2 =>  -- 1.0 / 2.0 = 0.5
+        v := (f_raw('0', C_BIAS, 0), f_raw('0', C_BIAS + 1, 0), f_raw('0', C_BIAS - 1, 0));
+      when 3 =>  -- -3.0 / 1.5 = -2.0
+        v := (f_raw('1', C_BIAS + 1, 4), f_raw('0', C_BIAS, 4), f_raw('1', C_BIAS + 1, 0));
+      when 4 =>  -- largest normal / 1.0
+        v := (f_raw('0', 2 * C_BIAS, 0, true), f_raw('0', C_BIAS, 0),
+              f_raw('0', 2 * C_BIAS, 0, true));
+      when 5 =>  -- smallest normal / 1.0
+        v := (f_raw('0', 1, 0), f_raw('0', C_BIAS, 0), f_raw('0', 1, 0));
+      when 6 =>  -- smallest normal / 2.0 = half the smallest normal (subnormal)
+        v := (f_raw('0', 1, 0), f_raw('0', C_BIAS + 1, 0), f_raw('0', 0, 4));
+      when 7 =>  -- 1.125 / 1.5 = 0.75 (integer quotient MSB 0)
+        v := (f_raw('0', C_BIAS, 1), f_raw('0', C_BIAS, 4), f_raw('0', C_BIAS - 1, 4));
+      when others =>  -- 2.25 / 0.75 = 3.0 (integer quotient MSB 0)
+        v := (f_raw('0', C_BIAS + 1, 1), f_raw('0', C_BIAS - 1, 4), f_raw('0', C_BIAS + 1, 4));
+    end case;
+    return v(sel);
+  end function;
+
+  --* vectors 7 and 8 need the 0.125 fraction bit
+  function f_exp_valid(i : natural) return boolean is
+  begin
+    return i < 7 or g_data_mant >= 3;
+  end function;
+
   type t_slv_w is array (natural range <>) of std_logic_vector(C_W - 1 downto 0);
   type t_slv_7 is array (natural range <>) of std_logic_vector(6 downto 0);
 
@@ -430,6 +504,12 @@ begin
       divisor_i <= f_prom_divisor;
       wait until rising_edge(clk_i);
     end loop;
+    --   exponent phase
+    for i in 0 to C_N_EXP - 1 loop
+      dividend_i <= f_exp_vec(i, 0);
+      divisor_i  <= f_exp_vec(i, 1);
+      wait until rising_edge(clk_i);
+    end loop;
     dv_i <= '0';
     wait;
   end process;
@@ -529,6 +609,30 @@ begin
           severity warning;
       end if;
       s_n_checks <= s_n_checks + 2;
+      wait until rising_edge(clk_i);
+    end loop;
+
+    --   exponent phase: dout bit-exact, error_o all-zero
+    for i in 0 to C_N_EXP - 1 loop
+      wait for 1 ps;
+      if f_exp_valid(i) then
+        if quotient_o /= f_exp_vec(i, 2) then
+          s_n_errors <= s_n_errors + 1;
+          report "div dout mismatch on exponent vec " & integer'image(i)
+               & " dividend="   & to_hstring(f_exp_vec(i, 0))
+               & " divisor="    & to_hstring(f_exp_vec(i, 1))
+               & " quotient_o=" & to_hstring(quotient_o)
+               & " expected="   & to_hstring(f_exp_vec(i, 2))
+            severity warning;
+        end if;
+        if error_o /= "0000000" then
+          s_n_errors <= s_n_errors + 1;
+          report "div error_o /= 0 on exponent vec " & integer'image(i)
+               & " actual=" & to_hstring(error_o)
+            severity warning;
+        end if;
+        s_n_checks <= s_n_checks + 2;
+      end if;
       wait until rising_edge(clk_i);
     end loop;
 

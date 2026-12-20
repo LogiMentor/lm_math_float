@@ -12,13 +12,16 @@ vcom -2008 -work work [file join $SIM_TB_DIR tb_lm_math_fpu_div.vhd]
 onerror {resume}
 onbreak {resume}
 
-# default format, then the generic override registered in run_all.do and
+# default format, then the generic overrides registered in run_all.do and
 # scripts/run_ghdl_tests.py:
-#   4/3 : promotion phase only (a quotient that rounds from the subnormal
-#         range to the smallest normal)
+#   4/3      : promotion and exponent phases only
+#   3/2, c4  : single-stage integer divider (g_chunk_size >= g_data_mant + 2)
+#   8/23, c25: single-stage integer divider at single precision
 foreach generics [list \
     {} \
     {-gg_data_exp=4 -gg_data_mant=3} \
+    {-gg_data_exp=3 -gg_data_mant=2 -gg_chunk_size=4} \
+    {-gg_chunk_size=25} \
 ] {
     puts "== Running tb_lm_math_fpu_div $generics"
     eval vsim -t ps {-voptargs=+acc} $generics work.tb_lm_math_fpu_div

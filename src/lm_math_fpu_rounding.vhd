@@ -41,6 +41,8 @@
 -- Date  Version  Author      Description
 -- 2026  1.0.0    Logimentor  Initial public release.
 -- 2026  1.1.0    Logimentor  Latency documentation in the header.
+-- 2026  2.0.0    Logimentor  A subnormal that rounds up to the smallest
+--                            normal keeps its fraction bits.
 --=============================================================================
 
 library ieee;
@@ -158,9 +160,11 @@ begin
         end if;
         s_car <= s_car_i_d + 1;
       elsif (s_number(s_number'left - 1) = '1') and (s_car_i_d = 0) then
-        -- overflow on a denormalized number that just normalized
+        -- a subnormal that rounded up into the hidden bit: the result is in
+        -- the lowest normal binade, so the exponent becomes 1 and the
+        -- fraction bits keep their position (no shift)
         s_car      <= s_car_i_d + 1;
-        s_mantissa <= s_number(s_number'left - 1 downto 1);
+        s_mantissa <= s_number(s_number'left - 2 downto 0);
       else
         s_car      <= s_car_i_d;
         s_mantissa <= s_number(s_number'left - 2 downto 0);

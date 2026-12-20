@@ -36,9 +36,12 @@ changes a 1.x design needs.
   numbers from before the public releases.
 - The regression runs `tb_lm_math_fpu_div2` at double precision and
   `tb_lm_math_fpu_sqrt` at single precision as well as at their defaults.
-  The suite is 17 testbenches, run as 21 simulations, with 998 checks.
+  After the M1 cleanup of the "2.0.0 plan" the suite was 17 testbenches,
+  run as 21 simulations, with 998 checks (for the current totals see
+  Fixed).
 
-Results, latencies and synthesized netlists are unchanged.
+The M1 cleanup (Removed and Changed above) leaves results, latencies and
+synthesized netlists unchanged. The fix under Fixed changes results.
 
 ### Added
 

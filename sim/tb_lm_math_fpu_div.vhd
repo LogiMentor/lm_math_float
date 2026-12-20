@@ -24,7 +24,21 @@
 --                  with bit-6 set, three negative-sign variants, and
 --                  a sign='1' subnormal-result vec (-1e-20 / 1e+20 ->
 --                  -1e-40, complement to the sign='0' subnormal
---                  result at vec 3).
+--                  result at vec 3);
+--                * 2 promotion vectors (phase P), built from raw fields
+--                  so they hold at any format: (1 - 2**-(M+1)) *
+--                  2**(1 - bias) with both signs, a tie between the
+--                  largest subnormal and the smallest normal (M =
+--                  g_data_mant). dout is compared bit-exact against
+--                  the value the selected g_round_mode gives, and
+--                  error_o must be all-zero. At single precision the
+--                  operands are 3F7FFFFF / 7E800000 (BF7FFFFF for the
+--                  negative vector); at 4/3 they are 37 / 68 (B7).
+--
+--              The normal, special and denormal phases use real-valued
+--              stimuli chosen for single precision. They run only at
+--              g_data_exp = 8, g_data_mant = 23; at any other format
+--              only phase P runs.
 --
 --              error_o layout (per lm_math_fpu_div):
 --                bit 0 : A finite, B = +/-inf (result is 0)
@@ -60,6 +74,12 @@ architecture tb of tb_lm_math_fpu_div is
   constant C_N_NORM : natural := 16;
   constant C_N_SPEC : natural := 15;
   constant C_N_DENO : natural := 9;
+  constant C_N_PROM : natural := 2;
+  --* the real-valued phases (normal, special, denormal) hold only at
+  --  single precision
+  constant C_SINGLE : boolean := (g_data_exp = 8) and (g_data_mant = 23);
+  --* exponent bias of the format
+  constant C_BIAS   : natural := 2**(g_data_exp - 1) - 1;
 
   type t_real_array is array (0 to C_N_NORM - 1) of real;
   constant C_NUM : t_real_array := (
@@ -204,6 +224,57 @@ architecture tb of tb_lm_math_fpu_div is
     return e;
   end function;
 
+  --* Phase P operands and expected result. The dividend is
+  --  (2 - 2**-M) * 2**-1 = 1 - 2**-(M+1) and the divisor is
+  --  2**(bias - 1), so the quotient (1 - 2**-(M+1)) * 2**(1 - bias)
+  --  lies exactly halfway between the largest subnormal and the
+  --  smallest normal 2**(1 - bias).
+  function f_prom_dividend(sign : std_logic) return std_logic_vector is
+    variable v : std_logic_vector(C_W - 1 downto 0);
+  begin
+    v(C_W - 1)                    := sign;
+    v(C_W - 2 downto g_data_mant) := std_logic_vector(to_unsigned(C_BIAS - 1, g_data_exp));
+    v(g_data_mant - 1 downto 0)   := (others => '1');
+    return v;
+  end function;
+
+  function f_prom_divisor return std_logic_vector is
+    variable v : std_logic_vector(C_W - 1 downto 0);
+  begin
+    v(C_W - 1)                    := '0';
+    v(C_W - 2 downto g_data_mant) := std_logic_vector(to_unsigned(2 * C_BIAS - 1, g_data_exp));
+    v(g_data_mant - 1 downto 0)   := (others => '0');
+    return v;
+  end function;
+
+  --* Expected quotient of phase P under g_round_mode: the smallest
+  --  normal (car = 1, mantissa = 0) when the mode rounds the tie up
+  --  in magnitude, the largest subnormal (car = 0, mantissa all ones)
+  --  otherwise.
+  function f_prom_expected(sign : std_logic) return std_logic_vector is
+    variable v_up : boolean;
+    variable v    : std_logic_vector(C_W - 1 downto 0);
+  begin
+    if g_round_mode = C_LM_ROUND_NEAREST then
+      v_up := true;
+    elsif g_round_mode = C_LM_ROUND_INF then
+      v_up := sign = '0';
+    elsif g_round_mode = C_LM_ROUND_NEGINF then
+      v_up := sign = '1';
+    else
+      v_up := false;
+    end if;
+    v(C_W - 1) := sign;
+    if v_up then
+      v(C_W - 2 downto g_data_mant) := std_logic_vector(to_unsigned(1, g_data_exp));
+      v(g_data_mant - 1 downto 0)   := (others => '0');
+    else
+      v(C_W - 2 downto g_data_mant) := (others => '0');
+      v(g_data_mant - 1 downto 0)   := (others => '1');
+    end if;
+    return v;
+  end function;
+
   type t_slv_w is array (natural range <>) of std_logic_vector(C_W - 1 downto 0);
   type t_slv_7 is array (natural range <>) of std_logic_vector(6 downto 0);
 
@@ -329,22 +400,34 @@ begin
     wait for 5 * g_clk_period;
     wait until rising_edge(clk_i);
     dv_i <= '1';
-    --   normal phase
-    for i in 0 to C_N_NORM - 1 loop
-      dividend_i <= f_normal(C_NUM(i));
-      divisor_i  <= f_normal(C_DEN(i));
-      wait until rising_edge(clk_i);
-    end loop;
-    --   special phase
-    for i in 0 to C_N_SPEC - 1 loop
-      dividend_i <= C_SPEC_A(i);
-      divisor_i  <= C_SPEC_B(i);
-      wait until rising_edge(clk_i);
-    end loop;
-    --   denormal / boundary phase
-    for i in 0 to C_N_DENO - 1 loop
-      dividend_i <= f_normal(C_NUM_D(i));
-      divisor_i  <= f_normal(C_DEN_D(i));
+    if C_SINGLE then
+      --   normal phase
+      for i in 0 to C_N_NORM - 1 loop
+        dividend_i <= f_normal(C_NUM(i));
+        divisor_i  <= f_normal(C_DEN(i));
+        wait until rising_edge(clk_i);
+      end loop;
+      --   special phase
+      for i in 0 to C_N_SPEC - 1 loop
+        dividend_i <= C_SPEC_A(i);
+        divisor_i  <= C_SPEC_B(i);
+        wait until rising_edge(clk_i);
+      end loop;
+      --   denormal / boundary phase
+      for i in 0 to C_N_DENO - 1 loop
+        dividend_i <= f_normal(C_NUM_D(i));
+        divisor_i  <= f_normal(C_DEN_D(i));
+        wait until rising_edge(clk_i);
+      end loop;
+    end if;
+    --   promotion phase: positive, then negative dividend
+    for i in 0 to C_N_PROM - 1 loop
+      if i = 0 then
+        dividend_i <= f_prom_dividend('0');
+      else
+        dividend_i <= f_prom_dividend('1');
+      end if;
+      divisor_i <= f_prom_divisor;
       wait until rising_edge(clk_i);
     end loop;
     dv_i <= '0';
@@ -353,73 +436,99 @@ begin
 
   proc_check : process
     variable v_n, v_d, v_ref : float(g_data_exp downto -g_data_mant);
+    variable v_sign          : std_logic;
   begin
     wait until dv_o = '1';
 
-    --   normal phase
-    for i in 0 to C_N_NORM - 1 loop
-      v_n   := to_float(C_NUM(i), g_data_exp, g_data_mant);
-      v_d   := to_float(C_DEN(i), g_data_exp, g_data_mant);
-      v_ref := v_n / v_d;
+    if C_SINGLE then
+      --   normal phase
+      for i in 0 to C_N_NORM - 1 loop
+        v_n   := to_float(C_NUM(i), g_data_exp, g_data_mant);
+        v_d   := to_float(C_DEN(i), g_data_exp, g_data_mant);
+        v_ref := v_n / v_d;
+        wait for 1 ps;
+        if not f_within_1ulp(quotient_o, to_slv(v_ref)) then
+          s_n_errors <= s_n_errors + 1;
+          report "div dout mismatch on normal vec " & integer'image(i)
+            severity warning;
+        end if;
+        if error_o /= "0000000" then
+          s_n_errors <= s_n_errors + 1;
+          report "div error_o /= 0 on normal vec " & integer'image(i)
+            severity warning;
+        end if;
+        s_n_checks <= s_n_checks + 2;
+        wait until rising_edge(clk_i);
+      end loop;
+
+      --   special phase: error_o only (dout is implementation-defined on
+      --   the NaN/inf/zero cases).
+      for i in 0 to C_N_SPEC - 1 loop
+        wait for 1 ps;
+        if error_o /= C_SPEC_ERR(i) then
+          s_n_errors <= s_n_errors + 1;
+          report "div error_o mismatch on special vec " & integer'image(i)
+               & " actual=" & to_hstring(error_o)
+               & " expected=" & to_hstring(C_SPEC_ERR(i))
+            severity warning;
+        end if;
+        s_n_checks <= s_n_checks + 1;
+        wait until rising_edge(clk_i);
+      end loop;
+
+      --   denormal / boundary phase: check dout against float_pkg "/"
+      --   (+-1 ULP) and error_o against the per-vector expected pattern.
+      --   For over-range vectors (bit 6 set), dout is not IEEE-conformant
+      --   so we only verify the error flag there.
+      for i in 0 to C_N_DENO - 1 loop
+        v_n   := to_float(C_NUM_D(i), g_data_exp, g_data_mant);
+        v_d   := to_float(C_DEN_D(i), g_data_exp, g_data_mant);
+        v_ref := v_n / v_d;
+        wait for 1 ps;
+        if error_o /= C_DENO_ERR(i) then
+          s_n_errors <= s_n_errors + 1;
+          report "div error_o mismatch on denormal vec " & integer'image(i)
+               & " actual=" & to_hstring(error_o)
+               & " expected=" & to_hstring(C_DENO_ERR(i))
+            severity warning;
+        end if;
+        if C_DENO_ERR(i)(6) = '0' then
+          --   in-range result: dout should match within 1 ULP
+          if not f_within_1ulp(quotient_o, to_slv(v_ref)) then
+            s_n_errors <= s_n_errors + 1;
+            report "div dout mismatch on denormal vec " & integer'image(i)
+                 & " quotient_o=" & to_hstring(quotient_o)
+                 & " ref="        & to_hstring(to_slv(v_ref))
+              severity warning;
+          end if;
+          s_n_checks <= s_n_checks + 2;
+        else
+          s_n_checks <= s_n_checks + 1;
+        end if;
+        wait until rising_edge(clk_i);
+      end loop;
+    end if;
+
+    --   promotion phase: dout bit-exact, error_o all-zero
+    for i in 0 to C_N_PROM - 1 loop
+      if i = 0 then v_sign := '0'; else v_sign := '1'; end if;
       wait for 1 ps;
-      if not f_within_1ulp(quotient_o, to_slv(v_ref)) then
+      if quotient_o /= f_prom_expected(v_sign) then
         s_n_errors <= s_n_errors + 1;
-        report "div dout mismatch on normal vec " & integer'image(i)
+        report "div dout mismatch on promotion vec " & integer'image(i)
+             & " dividend="   & to_hstring(f_prom_dividend(v_sign))
+             & " divisor="    & to_hstring(f_prom_divisor)
+             & " quotient_o=" & to_hstring(quotient_o)
+             & " expected="   & to_hstring(f_prom_expected(v_sign))
           severity warning;
       end if;
       if error_o /= "0000000" then
         s_n_errors <= s_n_errors + 1;
-        report "div error_o /= 0 on normal vec " & integer'image(i)
+        report "div error_o /= 0 on promotion vec " & integer'image(i)
+             & " actual=" & to_hstring(error_o)
           severity warning;
       end if;
       s_n_checks <= s_n_checks + 2;
-      wait until rising_edge(clk_i);
-    end loop;
-
-    --   special phase: error_o only (dout is implementation-defined on
-    --   the NaN/inf/zero cases).
-    for i in 0 to C_N_SPEC - 1 loop
-      wait for 1 ps;
-      if error_o /= C_SPEC_ERR(i) then
-        s_n_errors <= s_n_errors + 1;
-        report "div error_o mismatch on special vec " & integer'image(i)
-             & " actual=" & to_hstring(error_o)
-             & " expected=" & to_hstring(C_SPEC_ERR(i))
-          severity warning;
-      end if;
-      s_n_checks <= s_n_checks + 1;
-      wait until rising_edge(clk_i);
-    end loop;
-
-    --   denormal / boundary phase: check dout against float_pkg "/"
-    --   (+-1 ULP) and error_o against the per-vector expected pattern.
-    --   For over-range vectors (bit 6 set), dout is not IEEE-conformant
-    --   so we only verify the error flag there.
-    for i in 0 to C_N_DENO - 1 loop
-      v_n   := to_float(C_NUM_D(i), g_data_exp, g_data_mant);
-      v_d   := to_float(C_DEN_D(i), g_data_exp, g_data_mant);
-      v_ref := v_n / v_d;
-      wait for 1 ps;
-      if error_o /= C_DENO_ERR(i) then
-        s_n_errors <= s_n_errors + 1;
-        report "div error_o mismatch on denormal vec " & integer'image(i)
-             & " actual=" & to_hstring(error_o)
-             & " expected=" & to_hstring(C_DENO_ERR(i))
-          severity warning;
-      end if;
-      if C_DENO_ERR(i)(6) = '0' then
-        --   in-range result: dout should match within 1 ULP
-        if not f_within_1ulp(quotient_o, to_slv(v_ref)) then
-          s_n_errors <= s_n_errors + 1;
-          report "div dout mismatch on denormal vec " & integer'image(i)
-               & " quotient_o=" & to_hstring(quotient_o)
-               & " ref="        & to_hstring(to_slv(v_ref))
-            severity warning;
-        end if;
-        s_n_checks <= s_n_checks + 2;
-      else
-        s_n_checks <= s_n_checks + 1;
-      end if;
       wait until rising_edge(clk_i);
     end loop;
 

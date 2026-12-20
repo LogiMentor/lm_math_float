@@ -22,11 +22,14 @@
 --                  Rounding-up overflows the mantissa and bumps the
 --                  exponent via the proc_go_out path in the DUT;
 --                * car = 0 with mantissa = all-ones, guard = 11
---                  (vec 8 / vec 9) AND guard = 10 (vec 12 / vec 13).
---                  Vec 12 / 13 verify that the "denormal becoming
---                  normal" leg in proc_go_out fires whenever the
---                  selected mode rounds up, regardless of whether the
---                  guard value is 10 or 11.
+--                  (vec 8 / vec 9), guard = 10 (vec 12 / vec 13) and
+--                  guard = 01 (vec 14 / vec 15): every mode and sign
+--                  that rounds up takes the largest subnormal to the
+--                  smallest normal (car = 1, mantissa = 0), through
+--                  the "denormal becoming normal" leg in proc_go_out;
+--                * vec 16 / vec 17: car = 0, mantissa = 1, guard = 11.
+--                  A subnormal that rounds up without reaching the
+--                  normal range stays subnormal (car = 0).
 --=============================================================================
 
 library ieee;
@@ -259,16 +262,17 @@ begin
     -- vec 8: positive, car=0, mant top = all-ones, guard = "11"
     --   exercises the "denormal becoming normal" branch in proc_go_out:
     --   rounding pushes s_number across the implicit-MSB boundary while
-    --   s_car_i_d = 0.
+    --   s_car_i_d = 0. The result is the smallest normal, 2**(1 - bias):
+    --   car = 1 and an all-zero mantissa.
     --   ZERO    : truncate -> sign=0, car=0,   mant=all_ones
-    --   NEAREST : round up -> sign=0, car=1,   mant=0x400000 (top bit set)
+    --   NEAREST : round up -> sign=0, car=1,   mant=0
     --   INF     : sign=0+guard>0 round up -> same as NEAREST
     --   NEGINF  : sign=0, no round -> same as ZERO
     pulse('0', 0, C_MANT_ALL_ONES, 3);
 
     -- vec 9: NEGATIVE, car=0, mant top = all-ones, guard = "11"
     --   ZERO    : sign=1, car=0,   mant=all_ones
-    --   NEAREST : sign=1, car=1,   mant=0x400000
+    --   NEAREST : sign=1, car=1,   mant=0
     --   INF     : sign=1, no round -> same as ZERO
     --   NEGINF  : sign=1, guard>0 round up -> same as NEAREST
     pulse('1', 0, C_MANT_ALL_ONES, 3);
@@ -296,7 +300,7 @@ begin
     --   NEAREST and INF on guard=10 too, not only on guard=11.
     --   ZERO    : truncate -> sign=0, car=0,   mant=all_ones
     --   NEAREST : guard MSB=1 -> round up -> denormal->normal:
-    --             sign=0, car=1, mant=0x400000
+    --             sign=0, car=1, mant=0
     --   INF     : sign=0+guard>0 -> round up -> same as NEAREST
     --   NEGINF  : sign=0, no round -> same as ZERO
     pulse('0', 0, C_MANT_ALL_ONES, 2);
@@ -306,10 +310,40 @@ begin
     --   NEGINF denormal->normal branch fires on guard=10 too.
     --   ZERO    : truncate -> sign=1, car=0,   mant=all_ones
     --   NEAREST : guard MSB=1 -> round up -> denormal->normal:
-    --             sign=1, car=1, mant=0x400000
+    --             sign=1, car=1, mant=0
     --   INF     : sign=1, no round -> same as ZERO
     --   NEGINF  : sign=1, guard>0 -> round up -> same as NEAREST
     pulse('1', 0, C_MANT_ALL_ONES, 2);
+
+    -- vec 14: positive, car=0, mant top = all-ones, guard = "01".
+    --   Only the directed mode toward the sign's infinity rounds up.
+    --   ZERO    : truncate -> sign=0, car=0, mant=all_ones
+    --   NEAREST : guard MSB=0, no round -> same as ZERO
+    --   INF     : sign=0+guard>0 -> round up -> sign=0, car=1, mant=0
+    --   NEGINF  : sign=0, no round -> same as ZERO
+    pulse('0', 0, C_MANT_ALL_ONES, 1);
+
+    -- vec 15: NEGATIVE, car=0, mant top = all-ones, guard = "01".
+    --   ZERO    : truncate -> sign=1, car=0, mant=all_ones
+    --   NEAREST : guard MSB=0, no round -> same as ZERO
+    --   INF     : sign=1, no round -> same as ZERO
+    --   NEGINF  : sign=1+guard>0 -> round up -> sign=1, car=1, mant=0
+    pulse('1', 0, C_MANT_ALL_ONES, 1);
+
+    -- vec 16: positive, car=0, mant top = 1, guard = "11".
+    --   A round-up that stays in the subnormal range: car stays 0.
+    --   ZERO    : truncate -> sign=0, car=0, mant=1
+    --   NEAREST : round up -> sign=0, car=0, mant=2
+    --   INF     : round up -> sign=0, car=0, mant=2
+    --   NEGINF  : sign=0, no round -> same as ZERO
+    pulse('0', 0, 1, 3);
+
+    -- vec 17: NEGATIVE, car=0, mant top = 1, guard = "11".
+    --   ZERO    : truncate -> sign=1, car=0, mant=1
+    --   NEAREST : round up -> sign=1, car=0, mant=2
+    --   INF     : sign=1, no round -> same as ZERO
+    --   NEGINF  : round up -> sign=1, car=0, mant=2
+    pulse('1', 0, 1, 3);
 
     --   wait the pipeline latency so the LAST output is observed by the
     --   check process before we end simulation
@@ -321,9 +355,8 @@ begin
   end process;
 
   proc_check : process
-    type t_expected_array is array (0 to 13) of std_logic_vector(C_W - 1 downto 0);
+    type t_expected_array is array (0 to 17) of std_logic_vector(C_W - 1 downto 0);
     constant C_MANT_AO  : natural := 2**g_din_mant - 1;        -- all-ones (23 bits)
-    constant C_MANT_MSB : natural := 2 ** (g_din_mant - 1);    -- only bit 22 set (0x400000)
     --                                          sign car  mant
     constant C_EXP_ZERO : t_expected_array := (
       f_make('0', 127, 0),         -- vec 0
@@ -339,7 +372,11 @@ begin
       f_make('1', 127, 0),         -- vec 10 (NEG, guard=11, no round)
       f_make('1', 127, 0),         -- vec 11 (NEG, guard=00, no round)
       f_make('0',   0, C_MANT_AO), -- vec 12 (car=0, guard=10, no round)
-      f_make('1',   0, C_MANT_AO)  -- vec 13 (car=0, NEG, guard=10, no round)
+      f_make('1',   0, C_MANT_AO), -- vec 13 (car=0, NEG, guard=10, no round)
+      f_make('0',   0, C_MANT_AO), -- vec 14 (car=0, guard=01, no round)
+      f_make('1',   0, C_MANT_AO), -- vec 15 (car=0, NEG, guard=01, no round)
+      f_make('0',   0, 1),         -- vec 16 (car=0, mant=1, no round)
+      f_make('1',   0, 1)          -- vec 17 (car=0, NEG, mant=1, no round)
     );
     constant C_EXP_NEAR : t_expected_array := (
       f_make('0', 127, 0),
@@ -350,12 +387,16 @@ begin
       f_make('1', 127, 0),         -- sign=1, guard MSB=0, no round
       f_make('0', 128, 0),         -- overflow -> exp bump
       f_make('1', 128, 0),
-      f_make('0',   1, C_MANT_MSB), -- vec 8: denormal->normal (car 0 -> 1)
-      f_make('1',   1, C_MANT_MSB), -- vec 9: denormal->normal (car 0 -> 1)
+      f_make('0',   1, 0),         -- vec 8: denormal->normal (car 0 -> 1)
+      f_make('1',   1, 0),         -- vec 9: denormal->normal (car 0 -> 1)
       f_make('1', 127, 1),         -- vec 10: NEG, guard MSB=1, round up
       f_make('1', 127, 0),         -- vec 11: NEG, guard MSB=0, no round
-      f_make('0',   1, C_MANT_MSB),-- vec 12: car=0, guard MSB=1, denormal->normal
-      f_make('1',   1, C_MANT_MSB) -- vec 13: car=0, NEG, guard MSB=1, denormal->normal
+      f_make('0',   1, 0),         -- vec 12: car=0, guard MSB=1, denormal->normal
+      f_make('1',   1, 0),         -- vec 13: car=0, NEG, guard MSB=1, denormal->normal
+      f_make('0',   0, C_MANT_AO), -- vec 14: car=0, guard MSB=0, no round
+      f_make('1',   0, C_MANT_AO), -- vec 15: car=0, NEG, guard MSB=0, no round
+      f_make('0',   0, 2),         -- vec 16: car=0, round up, stays subnormal
+      f_make('1',   0, 2)          -- vec 17: car=0, NEG, round up, stays subnormal
     );
     constant C_EXP_INF : t_expected_array := (
       f_make('0', 127, 0),
@@ -366,12 +407,16 @@ begin
       f_make('1', 127, 0),
       f_make('0', 128, 0),         -- sign=0, guard>0, overflow -> bump
       f_make('1', 127, C_MANT_AO), -- sign=1, no round (despite guard)
-      f_make('0',   1, C_MANT_MSB), -- vec 8: sign=0+guard>0 -> denormal->normal
+      f_make('0',   1, 0),          -- vec 8: sign=0+guard>0 -> denormal->normal
       f_make('1',   0, C_MANT_AO),  -- vec 9: sign=1, no round
       f_make('1', 127, 0),         -- vec 10: sign=1, no round (despite guard)
       f_make('1', 127, 0),         -- vec 11: sign=1, no round
-      f_make('0',   1, C_MANT_MSB),-- vec 12: sign=0+guard>0 -> denormal->normal
-      f_make('1',   0, C_MANT_AO)  -- vec 13: sign=1, no round
+      f_make('0',   1, 0),         -- vec 12: sign=0+guard>0 -> denormal->normal
+      f_make('1',   0, C_MANT_AO), -- vec 13: sign=1, no round
+      f_make('0',   1, 0),         -- vec 14: sign=0+guard>0 -> denormal->normal
+      f_make('1',   0, C_MANT_AO), -- vec 15: sign=1, no round
+      f_make('0',   0, 2),         -- vec 16: sign=0+guard>0, stays subnormal
+      f_make('1',   0, 1)          -- vec 17: sign=1, no round
     );
     constant C_EXP_NINF : t_expected_array := (
       f_make('0', 127, 0),
@@ -383,11 +428,15 @@ begin
       f_make('0', 127, C_MANT_AO), -- sign=0, no round
       f_make('1', 128, 0),         -- sign=1, guard>0, overflow -> bump
       f_make('0',   0, C_MANT_AO), -- vec 8: sign=0, no round
-      f_make('1',   1, C_MANT_MSB),-- vec 9: sign=1+guard>0 -> denormal->normal
+      f_make('1',   1, 0),         -- vec 9: sign=1+guard>0 -> denormal->normal
       f_make('1', 127, 1),         -- vec 10: sign=1+guard>0 -> round up
       f_make('1', 127, 0),         -- vec 11: sign=1, guard=00, no round
       f_make('0',   0, C_MANT_AO), -- vec 12: sign=0, no round
-      f_make('1',   1, C_MANT_MSB) -- vec 13: sign=1+guard>0 -> denormal->normal
+      f_make('1',   1, 0),         -- vec 13: sign=1+guard>0 -> denormal->normal
+      f_make('0',   0, C_MANT_AO), -- vec 14: sign=0, no round
+      f_make('1',   1, 0),         -- vec 15: sign=1+guard>0 -> denormal->normal
+      f_make('0',   0, 1),         -- vec 16: sign=0, no round
+      f_make('1',   0, 2)          -- vec 17: sign=1+guard>0, stays subnormal
     );
     variable v_n_errors : natural := 0;
     variable v_n_checks : natural := 0;
@@ -402,7 +451,7 @@ begin
       wait until rising_edge(clk_i);
     end loop;
 
-    for i in 0 to 13 loop
+    for i in 0 to 17 loop
       wait for 1 ps;
       check("zero",    i, out_zero,    C_EXP_ZERO(i),  v_n_errors, v_n_checks);
       check("nearest", i, out_nearest, C_EXP_NEAR(i),  v_n_errors, v_n_checks);

@@ -188,7 +188,7 @@ For local FPGA synthesis and timing summaries:
 ```sh
 python3 scripts/run_synth_reports.py --list-tools
 python3 scripts/run_synth_reports.py --tools auto
-python3 scripts/run_synth_reports.py --tools vivado,quartus --module lm_math_fpu_to_fpu \
+python3 scripts/run_synth_reports.py --module lm_math_fpu_to_fpu \
     --generic g_din_exp=5 --generic g_din_mant=10 --generic g_dout_exp=8 --generic g_dout_mant=23
 ```
 
@@ -198,7 +198,7 @@ paths, generates vendor scripts under `build/synth`, and writes
 `synthesis_summary.md` plus `synthesis_summary.csv` with Fmax and utilization
 data when the vendor reports provide those fields, the unit of the `lut`
 column, and the generic values each result was built with. `--generic`
-overrides a generic with a VHDL literal (Vivado and Quartus only); see
+overrides a generic with a VHDL literal on all four vendors; see
 `docs/USER_GUIDE.md`. Edit the configuration
 block at the top of the script for local tool directories, operating system,
 clock period, and target devices.

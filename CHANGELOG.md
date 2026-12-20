@@ -43,6 +43,11 @@ Results, latencies and synthesized netlists are unchanged.
 ### Added
 
 - `docs/MIGRATING_TO_2.md`: migration guide from 1.x to 2.0.
+- `scripts/run_synth_reports.py`: `--generic` works on Diamond (Synplify
+  flow, through the `HDL_PARAM` implementation option) and Libero (through a
+  Synplify options file), as on Vivado and Quartus. With Diamond's LSE flow
+  it stops before any tool starts. Scripts generated without `--generic` are
+  unchanged.
 
 ## [1.1.0] - 2026-12-19
 

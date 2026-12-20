@@ -174,10 +174,6 @@ LUT_UNITS = {
     "libero": "4LUT",
 }
 
-# Tools whose --generic mapping has been verified. The others stop with an
-# error when --generic is given.
-GENERIC_TOOLS = ("vivado", "quartus")
-
 WINDOWS_LAUNCHER_SUFFIXES = (".bat", ".exe", ".cmd")
 
 TOOL_SUBDIRS = {
@@ -449,6 +445,30 @@ def quartus_generic_value(generic: Generic) -> str:
     return generic.literal
 
 
+def synplify_generic_value(generic: Generic) -> str:
+    # Synplify (in Diamond and in Libero) takes VHDL literals for a VHDL
+    # generic: '0' / '1' for std_logic, true / false for boolean.
+    return generic.literal
+
+
+def diamond_hdl_param(generics: list[Generic]) -> str:
+    """Value of Diamond's HDL_PARAM implementation option: a Tcl list of name=value.
+
+    Diamond's Synplify flow turns each element into
+    set_option -hdl_param -set <name> {<value>}. Its LSE flow is not used with
+    generics (see main).
+    """
+    return tcl_quote(" ".join(f"{generic.name}={synplify_generic_value(generic)}" for generic in generics))
+
+
+def synplify_hdl_params(generics: list[Generic]) -> str:
+    """Synplify Tcl options that set each generic of the top-level entity."""
+    return "".join(
+        f"set_option -hdl_param -set {generic.name} {tcl_quote(synplify_generic_value(generic))}\n"
+        for generic in generics
+    )
+
+
 def tcl_path(path: Path | str) -> str:
     return abs_path(path).as_posix()
 
@@ -540,13 +560,12 @@ project_close
 
 
 def diamond_script(top: str, work_dir: Path, clock_period_ns: float, generics: list[Generic]) -> Path:
-    if generics:
-        raise ValueError("--generic is not yet verified for Diamond")
     sdc = write_common_sdc(work_dir, clock_period_ns)
     script = work_dir / "run_diamond.tcl"
     sources = "\n".join(
         f"prj_src add {tcl_quote(tcl_path(ROOT / src))} -work {LIB_NAME}" for src in SRC_FILES
     )
+    hdl_param = f"prj_impl option HDL_PARAM {diamond_hdl_param(generics)}\n" if generics else ""
     write_file(
         script,
         f"""set project_name {top}
@@ -555,7 +574,7 @@ prj_project new -name ${{project_name}} -impl ${{impl_name}} -dev {DIAMOND_DEVIC
 {sources}
 prj_src add {tcl_quote(tcl_path(sdc))}
 prj_impl option top {LIB_NAME}.{top}
-prj_run Synthesis -impl ${{impl_name}}
+{hdl_param}prj_run Synthesis -impl ${{impl_name}}
 prj_run Map -impl ${{impl_name}}
 prj_run PAR -impl ${{impl_name}}
 prj_project save
@@ -571,8 +590,6 @@ def libero_project_dir(work_dir: Path) -> Path:
 
 
 def libero_script(top: str, work_dir: Path, clock_period_ns: float, generics: list[Generic]) -> Path:
-    if generics:
-        raise ValueError("--generic is not yet verified for Libero")
     sdc = write_common_sdc(work_dir, clock_period_ns)
     script = work_dir / "run_libero.tcl"
     project_dir = libero_project_dir(work_dir)
@@ -588,6 +605,16 @@ def libero_script(top: str, work_dir: Path, clock_period_ns: float, generics: li
         f"-module {tcl_quote(root)} -input_type {{constraint}}"
         for step in ("SYNTHESIZE", "PLACEROUTE", "VERIFYTIMING")
     )
+    # The generics go to Synplify in a user Tcl file of synthesis options
+    # (the SYNPLIFY_TCL_FILE parameter of the SYNTHESIZE tool).
+    synthesis_options = ""
+    if generics:
+        options_file = work_dir / "synplify_generics.tcl"
+        write_file(options_file, synplify_hdl_params(generics))
+        synthesis_options = (
+            f"configure_tool -name {{SYNTHESIZE}} "
+            f"-params {tcl_quote('SYNPLIFY_TCL_FILE:' + tcl_path(options_file))}\n"
+        )
     write_file(
         script,
         f"""new_project \\
@@ -603,7 +630,7 @@ build_design_hierarchy
 set_root -module {tcl_quote(root)}
 import_files -sdc {tcl_quote(tcl_path(sdc))}
 {constraints}
-run_tool -name {{SYNTHESIZE}}
+{synthesis_options}run_tool -name {{SYNTHESIZE}}
 run_tool -name {{PLACEROUTE}}
 run_tool -name {{VERIFYTIMING}}
 save_project
@@ -986,7 +1013,7 @@ def main() -> int:
             "Generic override as a VHDL literal: an integer (8), a std_logic character "
             "('0' or '1') or a boolean (true or false). May be repeated. Applies to every "
             "selected module and is checked against each module's entity before any tool "
-            "runs. Supported on Vivado and Quartus only."
+            "runs. Supported on every tool; on Diamond with the Synplify flow only (the default)."
         ),
     )
     parser.add_argument(
@@ -1073,13 +1100,16 @@ def main() -> int:
         return 2
 
     # On the requested tools, before discovery: a tool that is not installed
-    # must not be dropped silently here.
+    # must not be dropped silently here. In the tested Diamond 3.14 LSE flow,
+    # several integer overrides, including 10, 23 and 52, were interpreted as
+    # strings and failed elaboration. Generic overrides therefore require the
+    # Synplify flow.
     selected_tools = args.tools
-    unverified = [tool for tool in selected_tools if tool not in GENERIC_TOOLS]
-    if generics and unverified:
+    if generics and "diamond" in selected_tools and DIAMOND_SYNTH.lower() != "synplify":
         print(
-            f"error: --generic is not yet verified for {', '.join(unverified)}; "
-            f"run with --tools {','.join(GENERIC_TOOLS)} or without --generic",
+            f"error: --generic on Diamond needs the Synplify flow, not {DIAMOND_SYNTH}: in the tested "
+            "Diamond 3.14 LSE flow, several integer overrides, including 10, 23 and 52, were interpreted "
+            "as strings and failed elaboration; set LM_SYNTH_DIAMOND_SYNTH=synplify",
             file=sys.stderr,
         )
         return 2

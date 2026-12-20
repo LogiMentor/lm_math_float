@@ -665,31 +665,175 @@ class WindowsLaunchers(ToolScriptTest):
                 self.assertIn(".exe, .bat, .cmd", message)
 
 
-class GenericToolSelection(ToolScriptTest):
-    def test_unverified_tool_stops_even_when_not_installed(self) -> None:
-        installed = fake_tool(self.folder, "silent", "raise SystemExit(0)\n")
-        empty = self.folder / "empty"
-        empty.mkdir()
-        output = self.folder / "out"
-        for tools, found, named in (
-            ("vivado,diamond", False, "diamond"),
-            ("vivado,diamond", True, "diamond"),
-            ("vivado,libero", False, "libero"),
-            ("vivado,libero", True, "libero"),
-            ("auto", False, "diamond, libero"),
+def generic_lines(tool: str, work_dir: Path) -> list[str]:
+    """The lines of the generated files that pass generics to the tool."""
+    if tool == "diamond":
+        text = (work_dir / "run_diamond.tcl").read_text(encoding="utf-8")
+        return [line for line in text.splitlines() if "HDL_PARAM" in line]
+    if tool == "libero":
+        text = (work_dir / "run_libero.tcl").read_text(encoding="utf-8")
+        lines = [line for line in text.splitlines() if line.startswith("configure_tool")]
+        options = work_dir / "synplify_generics.tcl"
+        return lines + (options.read_text(encoding="utf-8").splitlines() if options.exists() else [])
+    raise ValueError(tool)
+
+
+class GenericsOnDiamondAndLibero(SynthTest):
+    """--generic on Diamond (Synplify flow) and Libero."""
+
+    TOOLS = ("diamond", "libero")
+
+    def libero_configure(self, work_dir: Path) -> str:
+        options_file = synth.tcl_path(work_dir / "synplify_generics.tcl")
+        return f"configure_tool -name {{SYNTHESIZE}} -params {{SYNPLIFY_TCL_FILE:{options_file}}}"
+
+    def test_generics_reach_the_synthesis_options(self) -> None:
+        started = "import sys\nPath('started.txt').write_text(repr(sys.argv[1:]), encoding='utf-8')\n"
+        for tool in self.TOOLS:
+            with self.subTest(tool=tool):
+                launcher = fake_tool(self.folder, f"writer_{tool}", writer_code(tool, luts=222) + started)
+                options = ("--generic", "g_din_exp=11", "--generic", "G_DIN_MANT=+52")
+                returncode, row, work_dir = self.run_synth(tool, launcher, *options)
+                self.assertEqual((returncode, row["status"], row["lut"]), (0, "pass", "222"), self.stdout)
+                self.assertEqual(row["generics"], "g_din_exp=11;g_din_mant=52")
+                self.assertTrue((work_dir / "started.txt").is_file())
+                expected = {
+                    "diamond": ["prj_impl option HDL_PARAM {g_din_exp=11 g_din_mant=52}"],
+                    "libero": [
+                        self.libero_configure(work_dir),
+                        "set_option -hdl_param -set g_din_exp {11}",
+                        "set_option -hdl_param -set g_din_mant {52}",
+                    ],
+                }[tool]
+                self.assertEqual(generic_lines(tool, work_dir), expected)
+
+    def test_generics_are_set_before_synthesis(self) -> None:
+        generics = [synth.Generic("g_din_exp", "11", "integer")]
+        for tool, setting, synthesis in (
+            ("diamond", "prj_project new ", "prj_impl option HDL_PARAM "),
+            ("diamond", "prj_impl option HDL_PARAM ", "prj_run Synthesis "),
+            ("libero", "new_project ", "configure_tool "),
+            ("libero", "configure_tool ", "run_tool -name {SYNTHESIZE}"),
         ):
-            with self.subTest(tools=tools, found=found):
-                command = [sys.executable, str(Path(synth.__file__)), "--tools", tools]
-                command += ["--vivado", str(installed), "--quartus-dir", str(empty)]
-                for tool in ("diamond", "libero"):
-                    command += [TOOL_OPTIONS[tool], str(installed)] if found else [f"--{tool}-dir", str(empty)]
-                command += ["--module", TOP, "--generic", "g_din_exp=5", "--output-dir", str(output)]
-                result = subprocess.run(
-                    command, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False
+            with self.subTest(tool=tool, setting=setting):
+                script = synth.SCRIPT_WRITERS[tool](TOP, self.folder / tool, 10.0, generics)
+                lines = script.read_text(encoding="utf-8").splitlines()
+                first = [index for index, line in enumerate(lines) if line.startswith(setting)]
+                second = [index for index, line in enumerate(lines) if line.startswith(synthesis)]
+                self.assertEqual((len(first), len(second)), (1, 1), lines)
+                self.assertLess(first[0], second[0], lines)
+
+    def test_std_logic_and_boolean_are_vhdl_literals(self) -> None:
+        generics = [
+            synth.Generic("g_is_signed", "'0'", "std_logic"),
+            synth.Generic("g_flag", "true", "boolean"),
+            synth.Generic("g_other", "false", "boolean"),
+            synth.Generic("g_width", "-3", "integer"),
+        ]
+        for tool in self.TOOLS:
+            with self.subTest(tool=tool):
+                work_dir = self.folder / tool
+                synth.SCRIPT_WRITERS[tool](TOP, work_dir, 10.0, generics)
+                expected = {
+                    "diamond": ["prj_impl option HDL_PARAM {g_is_signed='0' g_flag=true g_other=false g_width=-3}"],
+                    "libero": [
+                        self.libero_configure(work_dir),
+                        "set_option -hdl_param -set g_is_signed {'0'}",
+                        "set_option -hdl_param -set g_flag {true}",
+                        "set_option -hdl_param -set g_other {false}",
+                        "set_option -hdl_param -set g_width {-3}",
+                    ],
+                }[tool]
+                self.assertEqual(generic_lines(tool, work_dir), expected)
+
+    def test_no_generic_adds_nothing(self) -> None:
+        for tool in self.TOOLS:
+            with self.subTest(tool=tool):
+                work_dir = self.folder / tool
+                script = synth.SCRIPT_WRITERS[tool](TOP, work_dir, 10.0, []).read_text(encoding="utf-8")
+                self.assertEqual(generic_lines(tool, work_dir), [])
+                self.assertNotIn("hdl_param", script.lower())
+                self.assertFalse((work_dir / "synplify_generics.tcl").exists())
+
+    def test_lse_setting_does_not_stop_libero(self) -> None:
+        launcher = fake_tool(self.folder, "writer_libero", writer_code("libero", luts=222))
+        with mock.patch.dict(os.environ, {"LM_SYNTH_DIAMOND_SYNTH": "lse"}):
+            returncode, row, _work_dir = self.run_synth("libero", launcher, "--generic", "g_din_exp=11")
+        self.assertEqual((returncode, row["status"]), (0, "pass"), self.stdout)
+
+
+class GenericRejection(ToolScriptTest):
+    """A --generic that cannot be applied stops the run before any tool starts."""
+
+    def run_rejected(self, tools: str, *options: str, environment: dict[str, str] | None = None) -> str:
+        """Run with a fake tool for each of `tools`; give stderr."""
+        started = self.folder / "started"
+        launcher = fake_tool(self.folder, "tool", f"open({str(started)!r}, 'w').close()\n")
+        output = self.folder / "out"
+        command = [sys.executable, str(Path(synth.__file__)), "--tools", tools]
+        for tool in tools.split(","):
+            command += [TOOL_OPTIONS[tool], str(launcher)]
+        command += ["--module", TOP, "--output-dir", str(output), *options]
+        result = subprocess.run(
+            command,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            env={**os.environ, **(environment or {})},
+            check=False,
+        )
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertFalse(started.exists(), "a tool was started")
+        self.assertFalse(output.exists(), "a tool run was prepared")
+        return result.stderr
+
+    def test_bad_name_literal_or_value(self) -> None:
+        for generic, message in (
+            ("g_nope=1", f"{TOP} has no generic named g_nope"),
+            ("g_din_exp=1.5", "unsupported literal"),
+            ("g_din_exp=x", "unsupported literal"),
+            ('g_din_exp="8"', "unsupported literal"),
+            ("g_din_exp=true", "give an integer literal"),
+            ("g_din_exp='1'", "give an integer literal"),
+            ("g_din_exp=-1", "-1 is out of range"),
+            ("g_din_exp", "expected NAME=VALUE"),
+            ("1x=3", "invalid generic name"),
+        ):
+            for tools in ("diamond", "libero", "diamond,libero"):
+                with self.subTest(generic=generic, tools=tools):
+                    self.assertIn(message, self.run_rejected(tools, "--generic", generic))
+
+    def test_same_generic_twice(self) -> None:
+        for tools in ("diamond", "libero"):
+            with self.subTest(tools=tools):
+                stderr = self.run_rejected(tools, "--generic", "g_din_exp=11", "--generic", "G_DIN_EXP=12")
+                self.assertIn("--generic g_din_exp is given more than once", stderr)
+
+    def test_unsupported_type(self) -> None:
+        # No entity has such a generic: the check is called directly.
+        for gtype in ("string", "std_logic_vector(3 downto 0)", "real", "unsigned"):
+            with self.subTest(gtype=gtype):
+                with self.assertRaisesRegex(ValueError, "supports integer, natural, positive, std_logic and boolean"):
+                    synth.check_generic_type(TOP, synth.parse_generic_literal("g_x", "1"), gtype)
+
+    def test_std_logic_and_boolean_type_checks(self) -> None:
+        for gtype, literal, message in (
+            ("std_logic", "1", "give '0' or '1'"),
+            ("std_logic", "true", "give '0' or '1'"),
+            ("boolean", "'1'", "give true or false"),
+            ("boolean", "1", "give true or false"),
+        ):
+            with self.subTest(gtype=gtype, literal=literal):
+                with self.assertRaisesRegex(ValueError, re.escape(message)):
+                    synth.check_generic_type(TOP, synth.parse_generic_literal("g_x", literal), gtype)
+
+    def test_diamond_with_lse(self) -> None:
+        for synthesis in ("lse", "LSE"):
+            with self.subTest(synthesis=synthesis):
+                stderr = self.run_rejected(
+                    "diamond,libero", "--generic", "g_din_exp=11", environment={"LM_SYNTH_DIAMOND_SYNTH": synthesis}
                 )
-                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-                self.assertIn(f"--generic is not yet verified for {named};", result.stderr)
-                self.assertFalse(output.exists(), "a tool run was prepared")
+                self.assertIn(f"--generic on Diamond needs the Synplify flow, not {synthesis}", stderr)
 
 
 def vcom_lines(name: str, error: str = "") -> list[str]:

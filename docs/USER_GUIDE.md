@@ -265,6 +265,13 @@ settings are:
 | `DIAMOND_DEVICE`, `DIAMOND_SYNTH` | Lattice target and synthesis engine. |
 | `LIBERO_*` | Microchip family, die, package, and speed grade. |
 
+The target and engine settings can also be set without editing the file,
+through environment variables with an `LM_SYNTH_` prefix:
+`LM_SYNTH_VIVADO_PART`, `LM_SYNTH_QUARTUS_FAMILY`,
+`LM_SYNTH_QUARTUS_DEVICE`, `LM_SYNTH_DIAMOND_DEVICE`,
+`LM_SYNTH_DIAMOND_SYNTH`, `LM_SYNTH_LIBERO_FAMILY`, `LM_SYNTH_LIBERO_DIE`,
+`LM_SYNTH_LIBERO_PACKAGE` and `LM_SYNTH_LIBERO_SPEED`.
+
 The directory settings can also be supplied without editing the file:
 
 ```sh
@@ -328,16 +335,34 @@ literal. Before any tool runs, the script checks each override against the
 entity declaration of every selected module and stops on a name that is not
 declared or a literal that does not fit the declared type:
 
-| Declared type | Literal | Vivado (`synth_design -generic`) | Quartus (`set_parameter`) |
-|---|---|---|---|
-| `integer`, `natural`, `positive` (and ranges) | `8` | `NAME=8` | `8` |
-| `std_logic` | `'0'`, `'1'` | `NAME=1'b0`, `NAME=1'b1` | `'0'`, `'1'` |
-| `boolean` | `true`, `false` | `NAME=1'b1`, `NAME=1'b0` | `true`, `false` |
+| Declared type | Literal | Vivado (`synth_design -generic`) | Quartus (`set_parameter`) | Diamond (`HDL_PARAM`) and Libero (`set_option -hdl_param`) |
+|---|---|---|---|---|
+| `integer`, `natural`, `positive` (and ranges) | `8` | `NAME=8` | `8` | `8` |
+| `std_logic` | `'0'`, `'1'` | `NAME=1'b0`, `NAME=1'b1` | `'0'`, `'1'` | `'0'`, `'1'` |
+| `boolean` | `true`, `false` | `NAME=1'b1`, `NAME=1'b0` | `true`, `false` | `true`, `false` |
 
-Other types are rejected. `--generic` is supported on Vivado and Quartus
-only: with Diamond or Libero selected, installed or not, it stops with a "not
-yet verified" error. `--tools auto`, the default, selects all four, so give
-`--tools vivado,quartus`. Quote `std_logic` literals for the shell, for example
+Other types are rejected. `--generic` works on all four vendors:
+
+- Diamond: the generated project sets the implementation option
+  `HDL_PARAM` (the "HDL Parameters" row of the implementation properties) to
+  a Tcl list of `NAME=VALUE`; Diamond's Synplify flow passes each element to
+  Synplify Pro as `set_option -hdl_param -set NAME {VALUE}`. In the tested
+  Diamond 3.14 LSE flow, several integer overrides, including `10`, `23` and
+  `52`, were interpreted as strings and failed elaboration. Generic overrides
+  therefore require the Synplify flow (`LM_SYNTH_DIAMOND_SYNTH=synplify`, the
+  default): with `LM_SYNTH_DIAMOND_SYNTH=lse` the script stops before any
+  tool starts.
+- Libero: the script writes `synplify_generics.tcl` in the module's work
+  directory, one `set_option -hdl_param -set NAME {VALUE}` per override, and
+  points the `SYNPLIFY_TCL_FILE` parameter of the `SYNTHESIZE` tool at it.
+
+Synplify reports each override in its log (`*.srr`) as `Setting default value
+for generic NAME to VALUE`, and stops on a VHDL `assert ... severity failure`
+that the new values trip, so a rejected configuration is a failed row. Large
+formats can need more I/Os than the default Diamond device has (197 on the
+`LFE5U-25F-6BG381C`; `lm_math_fpu_sum` at 11/52 needs 200): set
+`LM_SYNTH_DIAMOND_DEVICE` to a larger package, for example
+`LFE5U-85F-6BG756C`. Quote `std_logic` literals for the shell, for example
 `--generic "g_is_signed='0'"`. The summary records the overrides: a
 `Generics:` line and a `Generics` column in `synthesis_summary.md`, and a
 `generics` column (`NAME=VALUE;NAME=VALUE`, empty for the defaults) in

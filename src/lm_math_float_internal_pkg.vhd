@@ -69,7 +69,7 @@ package lm_math_float_internal_pkg is
   function f_count_delta(vector_i : unsigned) return unsigned;
 
   --* Like numeric_std.resize, but the zero padding is applied on the right
-  --  instead of on the left: "001101" -> "0010100000"
+  --  instead of on the left: "001101" -> "0011010000" (ten bits)
   function f_resize_right(vector_in : unsigned; length_out : natural) return unsigned;
 
 end package lm_math_float_internal_pkg;

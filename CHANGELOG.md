@@ -63,8 +63,19 @@ synthesized netlists unchanged. The fix under Fixed changes results.
   `lm_math_fpu_sum`, `lm_math_fpu_prod` and `lm_math_fpu_mult_cmplx` never
   reach this case. Resolves "lm_math_fpu_rounding: a subnormal that rounds
   up to the smallest normal gets a wrong mantissa". The regression also runs
-  `tb_lm_math_fpu_div` at 4/3; the suite is now 17 testbenches, run as 22
-  simulations, with 1022 checks.
+  `tb_lm_math_fpu_div` at 4/3.
+- `lm_math_fpu_div` with a single-stage integer divider (`g_chunk_size >=
+  g_data_mant + 2`, for example 25 at single precision): two processes
+  drove the result-exponent register, and the exponent bias was lost.
+  Simulation gave wrong results (1.0 / 1.0 gave `00400000` at single
+  precision with `g_chunk_size = 25`), and Vivado and Quartus stopped on the
+  multiple drivers. The result now matches the multi-stage configurations
+  for every operand pair. Latency, ports and the logic for two or more
+  stages are unchanged. Resolves "lm_math_fpu_div: s_car_res has two drivers
+  when the integer divider latency is one". The regression also runs
+  `tb_lm_math_fpu_div` with a single-stage integer divider at 3/2 and at
+  8/23; the suite is now 17 testbenches, run as 24 simulations, with 1161
+  checks.
 
 ## [1.1.0] - 2026-12-19
 

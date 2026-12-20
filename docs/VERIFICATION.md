@@ -63,6 +63,9 @@ It starts vsim in `build/questasim`, runs `sim/questasim/run_all.do`, and
 exits non-zero unless every run listed in `scripts/run_ghdl_tests.py`
 passes. It is a local check, not part of CI.
 
+The table below shows the 1.1.0 results (19 runs, 950 checks). It is
+updated at the 2.0.0 release.
+
 | Questa edition | Version | Installed with | Host | Result |
 |---|---|---|---|---|
 | Intel Questa FPGA Starter Edition (reference) | 2025.2 | Quartus 25.1std | Linux | 17 testbenches, 19 runs, 950 checks, all pass |

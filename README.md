@@ -25,40 +25,40 @@ testbenches compile into `work` and are self-checking: each bench reports
 ```text
 src/
   lm_math_float_internal_pkg.vhd  helper functions of the cores (internal, not API)
-  lm_math_float_pkg.vhd       rounding constants and latency functions
-  lm_math_fi_mult.vhd         pipelined unsigned integer multiplier
-  lm_math_int_div.vhd         pipelined unsigned integer divider
-  lm_math_fpu_rounding.vhd    rounding block
-  lm_math_fpu_sum.vhd         floating-point add/subtract
-  lm_math_fpu_prod.vhd        floating-point product
-  lm_math_fpu_div.vhd         floating-point division
-  lm_math_fpu_div2.vhd        divide by two
-  lm_math_fpu_sqrt.vhd        square root
-  lm_math_fpu_mult_cmplx.vhd  complex product
-  lm_math_fix_to_fpu.vhd      fixed-point to float conversion
-  lm_math_fpu_to_fix.vhd      float to fixed-point conversion
-  lm_math_fpu_to_fpu.vhd      float format resize
+  lm_math_float_pkg.vhd           rounding constants and latency functions
+  lm_math_fi_mult.vhd             pipelined unsigned integer multiplier
+  lm_math_int_div.vhd             pipelined unsigned integer divider
+  lm_math_fpu_rounding.vhd        rounding block
+  lm_math_fpu_sum.vhd             floating-point add/subtract
+  lm_math_fpu_prod.vhd            floating-point product
+  lm_math_fpu_div.vhd             floating-point division
+  lm_math_fpu_div2.vhd            divide by two
+  lm_math_fpu_sqrt.vhd            square root
+  lm_math_fpu_mult_cmplx.vhd      complex product
+  lm_math_fix_to_fpu.vhd          fixed-point to float conversion
+  lm_math_fpu_to_fix.vhd          float to fixed-point conversion
+  lm_math_fpu_to_fpu.vhd          float format resize
 
 sim/
-  tb_lm_math_*.vhd            self-checking VHDL testbenches
-  questasim/                  Questa scripts
+  tb_lm_math_*.vhd                self-checking VHDL testbenches
+  questasim/                      Questa scripts
 
 scripts/
-  run_ghdl_tests.py           GHDL compile-and-run regression
-  run_questa_tests.py         Questa regression
-  run_synth_reports.py        local FPGA synthesis/timing summaries
-  tool_process.py             runs a vendor tool with a time limit
-  test_tool_scripts.py        tests of the Questa and synthesis scripts
-  check_repo_hygiene.py       repository hygiene checks
+  run_ghdl_tests.py               GHDL compile-and-run regression
+  run_questa_tests.py             Questa regression
+  run_synth_reports.py            local FPGA synthesis/timing summaries
+  tool_process.py                 runs a vendor tool with a time limit
+  test_tool_scripts.py            tests of the Questa and synthesis scripts
+  check_repo_hygiene.py           repository hygiene checks
 
 docs/
-  USER_GUIDE.md               integration and verification guide
-  REGRESSION_COVERAGE.md      module-to-test coverage matrix
-  VERIFICATION.md             verification scope and known limits
-  SYNTHESIS_RESULTS.md        synthesis and timing results of the release
-  MIGRATING_TO_2.md           changes needed to move from 1.x to 2.0
+  USER_GUIDE.md                   integration and verification guide
+  REGRESSION_COVERAGE.md          module-to-test coverage matrix
+  VERIFICATION.md                 verification scope and known limits
+  SYNTHESIS_RESULTS.md            synthesis and timing results of the release
+  MIGRATING_TO_2.md               changes needed to move from 1.x to 2.0
 
-CHANGELOG.md                  public release history
+CHANGELOG.md                      public release history
 ```
 
 ## Modules

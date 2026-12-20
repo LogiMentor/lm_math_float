@@ -41,7 +41,9 @@ vlib lm_math_float_lib
 vmap lm_math_float_lib lm_math_float_lib
 vlib work
 
-# 1) support package -- no dependencies
+# 1) support packages -- no external dependencies; the public package body
+#    uses the internal package
+vcom -2008 -work lm_math_float_lib $SRC/lm_math_float_internal_pkg.vhd
 vcom -2008 -work lm_math_float_lib $SRC/lm_math_float_pkg.vhd
 
 # 2) leaf modules that depend only on the package

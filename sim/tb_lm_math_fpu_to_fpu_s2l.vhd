@@ -81,6 +81,7 @@ use ieee.numeric_std.all;
 
 library lm_math_float_lib;
 use lm_math_float_lib.lm_math_float_pkg.all;
+use lm_math_float_lib.lm_math_float_internal_pkg.all;
 
 entity tb_lm_math_fpu_to_fpu_s2l is
   generic(

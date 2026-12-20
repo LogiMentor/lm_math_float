@@ -37,9 +37,13 @@ set TB_LIST [list \
 # testbench and its -g options.
 #   4/6 -> 5/20     : C_CAR_W > g_dout_exp in gen_small_to_large
 #   11/52 -> 15/112 : g_dout_mant > 64 (double to quad)
+#   div2 11/52      : lm_math_fpu_div2 at double precision
+#   sqrt 8/23       : lm_math_fpu_sqrt at single precision
 set GENERIC_RUNS [list \
     [list tb_lm_math_fpu_to_fpu_s2l {-gg_sx_din_exp=4 -gg_sx_din_mant=6 -gg_sx_dout_exp=5 -gg_sx_dout_mant=20}] \
     [list tb_lm_math_fpu_to_fpu_s2l {-gg_sx_din_exp=11 -gg_sx_din_mant=52 -gg_sx_dout_exp=15 -gg_sx_dout_mant=112}] \
+    [list tb_lm_math_fpu_div2 {-gg_data_exp=11 -gg_data_mant=52}] \
+    [list tb_lm_math_fpu_sqrt {-gg_data_exp=8 -gg_data_mant=23}] \
 ]
 
 # From this file's own folder: vsim looks for a relative name in its working

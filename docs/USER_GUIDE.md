@@ -86,6 +86,7 @@ Use the module header plus `TESTPLAN.md` as the contract for edge cases.
 Use this order for both simulation and synthesis:
 
 ```text
+lm_math_float_internal_pkg.vhd
 lm_math_float_pkg.vhd
 lm_math_fi_mult.vhd
 lm_math_int_div.vhd
@@ -363,7 +364,7 @@ python3 scripts/run_synth_reports.py --module lm_math_fpu_prod
 python3 scripts/run_synth_reports.py --clock-period 5.0
 python3 scripts/run_synth_reports.py --vivado-dir /path/to/Vivado/2024.2
 python3 scripts/run_synth_reports.py --tools vivado,quartus --module lm_math_fpu_prod \
-    --generic "g_mult_vs_logic='1'" --output-dir build/synth_prod_mult
+    --generic g_pipe_stages=3 --output-dir build/synth_prod_pipe3
 ```
 
 Fmax and WNS (worst setup slack) of each vendor come from one report, never

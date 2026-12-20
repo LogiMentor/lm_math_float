@@ -56,14 +56,7 @@ entity lm_math_fpu_sqrt is
     --* exponent width of input
     g_data_exp         : natural := 11;
     --* mantissa width of input
-    g_data_mant        : natural := 52;
-    --* DEPRECATED, no-op. The 2.0.0 release gated this entity behind
-    --  g_acknowledge_todo because the FSM was a known TODO. The 3.0.0
-    --  rewrite removed the gate but the generic is kept here as a
-    --  no-op so any existing instantiations that set
-    --  `g_acknowledge_todo => true` still analyze. New code should not
-    --  reference this generic.
-    g_acknowledge_todo : boolean := false
+    g_data_mant        : natural := 52
   );
   port(
     clk_i    : in  std_logic;

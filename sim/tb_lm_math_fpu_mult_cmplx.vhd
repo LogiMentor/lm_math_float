@@ -122,7 +122,7 @@ architecture tb of tb_lm_math_fpu_mult_cmplx is
   --          denormals were tested).
   --   vec 8: negative subnormal A * large normal B with product
   --          BACK in the normal range (-1e-40 * 1e+30 = -1e-10).
-  --          End-to-end lock of the prod 2.0.2 fix (effective-
+  --          End-to-end lock of the prod fix (effective-
   --          biased-exp promotion of subnormal inputs in
   --          proc_car_sum). This vector proves that the cmplx
   --          datapath composes correctly after the prod-side fix:

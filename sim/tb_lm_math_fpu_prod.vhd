@@ -24,11 +24,11 @@
 --                  and 1 (denormal * normal and normal * denormal)
 --                  are placed first in this phase so they are
 --                  preceded by the NaN*NaN special vector; that is
---                  the stimulus ordering that pins the 2.0.1
+--                  the stimulus ordering that pins the
 --                  s_delta-alignment fix;
 --                * 3 subnormal-input rescue vectors: subnormal
 --                  operand * normal operand whose IEEE product is
---                  back in the normal range. The 2.0.2 fix in
+--                  back in the normal range. The fix in
 --                  proc_car_sum promotes the stored 0 biased
 --                  exponent of a subnormal operand to its effective
 --                  value of 1, so the in-range product comes out
@@ -87,7 +87,6 @@ entity tb_lm_math_fpu_prod is
     g_data_exp      : natural   := 8;
     g_data_mant     : natural   := 23;
     g_round_mode    : integer   := C_LM_ROUND_NEAREST;
-    g_mult_vs_logic : std_logic := '1';
     g_pipe_stages   : natural   := 2
   );
 end tb_lm_math_fpu_prod;
@@ -122,8 +121,8 @@ architecture tb of tb_lm_math_fpu_prod is
   --  placed FIRST in this phase on purpose: the FTZ phase runs
   --  immediately after NaN*NaN (the last special vector), so vec 0
   --  is preceded by NaN*NaN -- exactly the stimulus ordering that
-  --  exposed the s_delta-vs-s_mult_out alignment bug fixed in
-  --  2.0.1. The registered proc_delta_count made s_delta lag
+  --  exposed the s_delta-vs-s_mult_out alignment bug. The
+  --  registered proc_delta_count made s_delta lag
   --  s_mult_out by one cycle, so vec 0 inherited NaN*NaN's
   --  s_delta = 0 instead of its own LZ count, skipped the FTZ
   --  clamp, and emitted a corrupted output. Putting these two vecs
@@ -132,7 +131,7 @@ architecture tb of tb_lm_math_fpu_prod is
   --  would have been benign there.
   type t_real_array_d is array (0 to C_N_FTZ - 1) of real;
   constant C_AD : t_real_array_d := (
-    1.0e-40,    -- 0: denormal A * normal B -> FTZ (the 2.0.1 case,
+    1.0e-40,    -- 0: denormal A * normal B -> FTZ (the s_delta case,
                 --    preceded by NaN*NaN)
     2.0,        -- 1: normal A * denormal B -> FTZ (commutative)
     1.0e-40,    -- 2: denormal * denormal -> FTZ (car_sum = 0)
@@ -151,7 +150,7 @@ architecture tb of tb_lm_math_fpu_prod is
 
   --* Subnormal-input rescue vectors. The IEEE product is in the normal
   --  range (no FTZ); the goal is to lock down proc_car_sum's effective
-  --  biased-exponent compensation for subnormal operands (2.0.2 fix).
+  --  biased-exponent compensation for subnormal operands.
   --  Reference is ieee.float_pkg "*" (the same path the normal phase
   --  uses); pre-fix the DUT produced half the correct value because
   --  the stored 0 biased exponent of the subnormal operand was used
@@ -406,7 +405,6 @@ begin
       g_data_exp      => g_data_exp,
       g_data_mant     => g_data_mant,
       g_round_mode    => g_round_mode,
-      g_mult_vs_logic => g_mult_vs_logic,
       g_pipe_stages   => g_pipe_stages
     )
     port map(

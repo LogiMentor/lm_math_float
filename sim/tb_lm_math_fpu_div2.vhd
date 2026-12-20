@@ -23,9 +23,10 @@
 --                  an slv constant (f_neg_zero) and the DUT output
 --                  must match the same -0 bit pattern exactly;
 --                * 3 denormal-magnitude inputs (2.0e-40, 5.0e-40,
---                  -2.0e-40). The first two pin the 2.0.1 fix; the
---                  third locks down sign propagation through the
---                  proc_mant_result car=0 branch.
+--                  -2.0e-40). The first two pin the proc_mant_result
+--                  denormal fix; the third locks down sign
+--                  propagation through the proc_mant_result car=0
+--                  branch.
 --
 --              NOT covered by design:
 --                * NaN / +-inf inputs. The module has no special-case
@@ -46,8 +47,7 @@ entity tb_lm_math_fpu_div2 is
   generic(
     g_clk_period : time    := 10 ns;
     g_data_exp   : natural := 8;
-    g_data_mant  : natural := 23;
-    g_chunk_size : natural := 25
+    g_data_mant  : natural := 23
   );
 end tb_lm_math_fpu_div2;
 
@@ -73,10 +73,10 @@ architecture tb of tb_lm_math_fpu_div2 is
   -- smallest single-precision normal input is halved into the
   -- denormal range, so the implicit '1' becomes the explicit MSB
   -- of the output mantissa), and three denormal-magnitude vectors
-  -- -- two positive that pin the 2.0.1 fix and one negative that
-  -- locks down sign propagation on the same car=0 branch. NaN and
-  -- +-inf are intentionally NOT tested because the module has no
-  -- special-case path for them (see the file header).
+  -- -- two positive that pin the proc_mant_result denormal fix and
+  -- one negative that locks down sign propagation on the same car=0
+  -- branch. NaN and +-inf are intentionally NOT tested because the
+  -- module has no special-case path for them (see the file header).
   --
   -- Vec 8 was previously a duplicate of vec 3 (both 1.5e-30); it now
   -- carries the smallest single-precision normal (2^-126 ~= 1.175e-38).
@@ -93,7 +93,8 @@ architecture tb of tb_lm_math_fpu_div2 is
     --     2.0 and 4.0 (exact halving boundaries on small integers).
     2.35e-38, 8.5e37, 2.0, 4.0,
     --   denormal-magnitude regression cases (below min normal 1.18e-38)
-    --   vec 16/17: positive denormals, pin the 2.0.1 fix.
+    --   vec 16/17: positive denormals, pin the proc_mant_result
+    --              denormal fix.
     --   vec 18:    negative denormal -- sign='1' on the car=0 path.
     2.0e-40, 5.0e-40, -2.0e-40
   );
@@ -134,8 +135,7 @@ begin
   uut : entity lm_math_float_lib.lm_math_fpu_div2
     generic map(
       g_data_exp   => g_data_exp,
-      g_data_mant  => g_data_mant,
-      g_chunk_size => g_chunk_size
+      g_data_mant  => g_data_mant
     )
     port map(
       clk_i      => clk_i,

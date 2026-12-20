@@ -221,7 +221,6 @@ begin
         g_data_exp      => g_data_exp,
         g_data_mant     => g_data_mant,
         g_round_mode    => g_round_mode,
-        g_mult_vs_logic => '1',
         g_pipe_stages   => g_pipe_stages
       )
       port map(
@@ -239,7 +238,6 @@ begin
         g_data_exp      => g_data_exp,
         g_data_mant     => g_data_mant,
         g_round_mode    => g_round_mode,
-        g_mult_vs_logic => '1',
         g_pipe_stages   => g_pipe_stages
       )
       port map(
@@ -257,7 +255,6 @@ begin
         g_data_exp      => g_data_exp,
         g_data_mant     => g_data_mant,
         g_round_mode    => g_round_mode,
-        g_mult_vs_logic => '1',
         g_pipe_stages   => g_pipe_stages
       )
       port map(
@@ -275,7 +272,6 @@ begin
         g_data_exp      => g_data_exp,
         g_data_mant     => g_data_mant,
         g_round_mode    => g_round_mode,
-        g_mult_vs_logic => '1',
         g_pipe_stages   => g_pipe_stages
       )
       port map(
@@ -426,7 +422,6 @@ begin
         g_data_exp      => g_data_exp,
         g_data_mant     => g_data_mant,
         g_round_mode    => g_round_mode,
-        g_mult_vs_logic => '1',
         g_pipe_stages   => g_pipe_stages
       )
       port map(
@@ -445,7 +440,6 @@ begin
         g_data_exp      => g_data_exp,
         g_data_mant     => g_data_mant,
         g_round_mode    => g_round_mode,
-        g_mult_vs_logic => '1',
         g_pipe_stages   => g_pipe_stages
       )
       port map(
@@ -464,7 +458,6 @@ begin
         g_data_exp      => g_data_exp,
         g_data_mant     => g_data_mant,
         g_round_mode    => g_round_mode,
-        g_mult_vs_logic => '1',
         g_pipe_stages   => g_pipe_stages
       )
       port map(

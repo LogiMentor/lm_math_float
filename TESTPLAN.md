@@ -27,24 +27,24 @@ Each TB also has its own `run_tb_<name>.do` for focused debug.
 
 | TB | Status | Checks | DUTs | Coverage summary |
 |---|:---:|---:|:---:|---|
-| `tb_lm_math_float_pkg`      | PASS | 45 | n/a | Direct package-helper regression: rounding constants, sizing helpers, bit helpers, count/shift helpers, and resize-right behavior on explicit `downto` vectors |
+| `tb_lm_math_float_pkg`      | PASS | 29 | n/a | Direct package regression: rounding constants of `lm_math_float_pkg`; sizing, bit, count and resize-right helpers of `lm_math_float_internal_pkg` on explicit `downto` vectors |
 | `tb_lm_math_fi_mult`        | PASS | 14 | 2 (full + truncated) | Direct unsigned multiplier regression: zero/one/max/asymmetric operands, full product, right-aligned truncation, `g_pipe_stages=0` and `g_pipe_stages=2` |
 | `tb_lm_math_int_div`        | PASS | 18 | 2 (chunk 1 + chunk 4) | Direct integer-divider regression: zero dividend, `<`, `=`, and `>` divisor ratios under the FPU in-contract ratio range, non-power-of-two divisors, non-even chunking |
 | `tb_lm_math_fpu_sum`        | PASS | 120 | 2 (add + sub) | 18 normals × 4 (incl. add-side exact cancellation 1.0 + -1.0 and alignment-shift saturation 1e+30 + 1e-30), 10 special × 2 (every `error_o` bit on both signs: -inf-A on bit 2, -NaN-A on bit 0, -NaN-B on bit 1, -inf-B on bit 3 — all sign='1' — plus +inf + -inf where both inf flags fire), 7 denormal-arithmetic × 4 (incl. negative-denormal sign propagation), `dv_pre_o`→`dv_o` invariant |
-| `tb_lm_math_fpu_prod`       | PASS | 93 | 1 | 16 normals + 9 special (NaN/inf/0×inf) + 6 FTZ (subnormal product → ±0, incl. the denormal×normal cases that pin the 2.0.1 s_delta-alignment fix) + 3 subnormal-input rescue (subnormal×normal → normal-magnitude product, pin the 2.0.2 effective-biased-exp fix) + 17 exponent-range boundary, bit-exact (largest finite binade, rounding up to ±inf, true overflow, FTZ at pre-round biased exponent 0 incl. tininess before rounding, smallest normal kept), 7-bit `error_o` decoder |
+| `tb_lm_math_fpu_prod`       | PASS | 93 | 1 | 16 normals + 9 special (NaN/inf/0×inf) + 6 FTZ (subnormal product → ±0, incl. the denormal×normal cases that pin the s_delta-alignment fix) + 3 subnormal-input rescue (subnormal×normal → normal-magnitude product, pin the effective-biased-exp fix) + 17 exponent-range boundary, bit-exact (largest finite binade, rounding up to ±inf, true overflow, FTZ at pre-round biased exponent 0 incl. tininess before rounding, smallest normal kept), 7-bit `error_o` decoder |
 | `tb_lm_math_fpu_div`        | PASS | 63 | 1 | 16 normals + 15 special (÷0, inf/0, NaN, over-range, all error_o bits 0/1/2/4/5 on both signs) + 9 denormal/boundary (denormal÷normal, normal÷denormal, denormal÷denormal, subnormal-magnitude result via proc_final's else branch on both signs, overflow→+inf, negative variants) |
 | `tb_lm_math_fpu_div_rst`    | PASS |  8 | 1 | start-up: `dv_o = '0'` from time 0 with no reset (valid stages up to the `dv_o` tap); mid-stream rst pulse: sanity over-range + no `dv_o` from the in-flight vector across rst + clean recovery (clean vec after rst: `dv_o`, `error_o = "0000000"`, quotient); `dv_i` pulse during rst is ignored |
-| `tb_lm_math_fpu_div2`       | PASS | 20 | 1 | 12 normals (incl. exact smallest-normal 2^-126 on the car=1 path) + 4 exponent-boundary + 3 denormal-magnitude (pin the proc_mant_result denormal fix; one negative variant locks down sign propagation on car=0) + 1 raw -0.0 bit pattern (sign preservation on zero) |
-| `tb_lm_math_fpu_sqrt`       | PASS | 44 | 1 | 16 normals incl. exponent boundaries, identity 1.0 and small power-of-2 0.0625; 16 back-to-back; 12 special cases (±0, +∞, sNaN ±, qNaN ±, negative finite, smallest +denormal, largest +denormal, negative denormal) |
+| `tb_lm_math_fpu_div2`       | PASS | 40 | 1, 2 runs | 2 runs of 20 checks: single (default) and double (11/52). Single run: 11 normals (incl. exact smallest-normal 2^-126 on the car=1 path) + real-derived +0.0 + 4 exponent-boundary + 3 denormal-magnitude (pin the proc_mant_result denormal fix; one negative variant locks down sign propagation on car=0) + 1 raw -0.0 bit pattern (sign preservation on zero). Double run: the same real values give 18 normal inputs and two signed zeros (+0.0 and the raw -0.0); no subnormal path |
+| `tb_lm_math_fpu_sqrt`       | PASS | 88 | 1, 2 runs | 2 runs of 44 checks: double (default) and single (8/23). Double run: 16 normals incl. exponent boundaries (1e±100, 1e±300), identity 1.0 and small power-of-2 0.0625; the same 16 back-to-back; 12 special cases (±0, +∞, sNaN ±, qNaN ±, negative finite, smallest +denormal, largest +denormal, negative denormal). Single run: the same real values give 12 normals, two zeros (1e-300, 1e-100 → +0) and two infinities (1e+100, 1e+300 → +inf) in each of phases 1 and 2; the 12 special cases are bit patterns built for the format and are the same at both widths |
 | `tb_lm_math_fpu_sqrt_rst`   | PASS |  5 | 1 | mid-stream rst pulse: sanity `sqrt(4)` + interrupted `sqrt(16)` + clean `sqrt(9)` proves the FSM lands back in `s_idle` and clears `s_q`/`s_r`/`s_x`/`s_error` |
-| `tb_lm_math_fpu_mult_cmplx` | PASS | 88 | 2 (arch 0 + arch 1) | 10 normals × 2 (incl. pure-imaginary and high-mag integer-valued) + 7 special complex (NaN/inf in every operand position, both signs) + 9 denormal/boundary × 2 (FTZ propagated from prod on subnormal-magnitude components, overflow→inf [`error_o` only, no dout check], negative-denormal sign propagation through FTZ, all-four-denormal flush corner, end-to-end lock of the prod 2.0.2 subnormal-input rescue) |
+| `tb_lm_math_fpu_mult_cmplx` | PASS | 88 | 2 (arch 0 + arch 1) | 10 normals × 2 (incl. pure-imaginary and high-mag integer-valued) + 7 special complex (NaN/inf in every operand position, both signs) + 9 denormal/boundary × 2 (FTZ propagated from prod on subnormal-magnitude components, overflow→inf [`error_o` only, no dout check], negative-denormal sign propagation through FTZ, all-four-denormal flush corner, end-to-end lock of the prod subnormal-input rescue) |
 | `tb_lm_math_fix_to_fpu`     | PASS | 58 | 2 (signed + unsigned) | 29 codes × 2: corner patterns, full leading-zero ladder on BOTH DUTs (every LZ count from 0 to 17, where signed DUT counts on `abs(code)` and unsigned DUT counts on the raw pattern), alternating bit patterns; unsigned never produces sign='1' |
 | `tb_lm_math_fpu_to_fix`     | PASS | 60 | 2 (Q3.13 signed + UQ3.13) | 14 in-range × 2 (±2 LSB, incl. ±2.0, ±3.99), 4 overflow exact match, 7 sub-LSB / denormal exact match (0.4·LSB and 0.6·LSB bracket the RTN decision), 4 overflow-path specials (+inf / -inf / +NaN / -NaN) and 1 sign-zero raw pattern (-0.0 driven as slv since VHDL `real` collapses it to +0.0) |
 | `tb_lm_math_fpu_to_fpu`     | PASS | 100 | 3 (l2s + s2l + bit-exact l2s) | 10 l2s normals + 3 boundary + 6 s2l-denormal × 2 + 3 special, 10 s2l normals + 6 s2l-denormal (single denormal → double normal, exercises gen_small_to_large's shift-and-rebias + ±0 zero-detect leg), 31 bit-exact l2s rounding cases × 2 signs (guard bit, carry into the next binade and into ±inf, subnormal results) |
-| `tb_lm_math_fpu_to_fpu_s2l` | PASS | 132 | 1 (generic-sized s2l), 3 runs | 3 runs of 44 checks: half → single (default), 4/6 → 5/20 (exponent subtraction wider than `g_dout_exp`) and 11/52 → 15/112 (`g_dout_mant` > 64). Each run: 22 bit-exact small-to-large cases × 2 signs: 4 normals, 14 subnormal inputs across the leading-zero range (single bit and bit plus ones), signed zero, and the documented 1.x mapping of ±inf / NaN inputs to large finite values |
+| `tb_lm_math_fpu_to_fpu_s2l` | PASS | 132 | 1 (generic-sized s2l), 3 runs | 3 runs of 44 checks: half → single (default), 4/6 → 5/20 (exponent subtraction wider than `g_dout_exp`) and 11/52 → 15/112 (`g_dout_mant` > 64). Each run: 22 bit-exact small-to-large cases × 2 signs: 4 normals, 14 subnormal cases across the leading-zero range (single bit and bit plus ones; 11 distinct inputs at half and at 4/6, 13 at 11/52, see the bench notes), signed zero, and the documented 1.x mapping of ±inf / NaN inputs to large finite values |
 | `tb_lm_math_fpu_rounding`   | PASS | 56 | 4 (one per mode) | 14 vectors × 4 modes (ZERO / NEAREST / INF / NEGINF). Full (sign × guard) matrix on the normal path, mantissa-overflow exponent bump on both signs, denormal-becoming-normal on guard=11 and guard=10 for both signs |
 | `tb_lm_math_latency`        | PASS | 26 | 26 | Latency measured from the RTL: the nine cores with a latency function are checked against their `lm_math_float_pkg` functions and `lm_math_fpu_sqrt` against the README; `lm_math_fi_mult` and `lm_math_int_div` are not covered. Cases: sum ×2, prod ×4 (`g_pipe_stages` 2/3/5/8), div ×5 (incl. `g_chunk_size` 1 and > `g_data_mant`), div2, mult_cmplx ×4 (both architectures), fix_to_fpu ×2, to_fix ×3 (every branch), to_fpu ×2 (both branches), rounding, plus sqrt normal/special against the README values |
-| **Total**                   | **PASS** | **950** (17 TBs, 19 runs) | — | — |
+| **Total**                   | **PASS** | **998** (17 TBs, 21 runs) | — | — |
 
 ## How to read the table
 
@@ -53,7 +53,9 @@ Each TB also has its own `run_tb_<name>.do` for focused debug.
 * **Checks** — number of independent equality assertions, summed over
   the TB's runs. Every TB runs once with its default generics, except
   `tb_lm_math_fpu_to_fpu_s2l`, which also runs with two generic overrides
-  (3 runs of 44 checks). The suite is 17 testbenches and 19 runs. Each
+  (3 runs of 44 checks), and `tb_lm_math_fpu_div2` and `tb_lm_math_fpu_sqrt`,
+  which also run at one non-default format each (2 runs of 20 and 2 runs
+  of 44 checks). The suite is 17 testbenches and 21 runs. Each
   assertion compares one DUT output (typically `dout_o`, `error_o`, or
   `dv_o`) against a value computed in the TB.
 * **DUTs** — how many instances of the module are exercised in parallel.
@@ -80,10 +82,10 @@ Each TB also has its own `run_tb_<name>.do` for focused debug.
 ## Per-TB notes
 
 ### `tb_lm_math_float_pkg`
-Direct package regression. It checks 45 helper-level cases: the four rounding
-mode constants, `f_ceil_log2`, `f_div_ceil`, `f_max`, `f_all_ones`,
-`f_int_to_sl`, `f_divide_by_two`, `f_count_delta`, `f_count_kernel`,
-`f_bump_left`, `f_bump_right`, and `f_resize_right`.
+Direct package regression. It checks 29 cases: the four rounding mode
+constants of `lm_math_float_pkg`, and the helpers of
+`lm_math_float_internal_pkg` (internal, not part of the API): `f_ceil_log2`,
+`f_div_ceil`, `f_max`, `f_all_ones`, `f_count_delta` and `f_resize_right`.
 
 The test uses explicit `downto` vectors because the helpers are used by RTL
 signals with descending ranges. Contract-violation assertions (empty vectors,
@@ -183,7 +185,7 @@ so a vector that fails both `dout` and `error_o` counts twice.
   placed FIRST in the FTZ phase on purpose: the phase runs
   immediately after `NaN×NaN` (the last special vector), so vec 0
   is preceded by `NaN×NaN` (s_delta = 0) — the exact stimulus
-  ordering that exposed the 2.0.1 `s_delta`-alignment bug. The
+  ordering that exposed the `s_delta`-alignment bug. The
   legacy registered `proc_delta_count` made `s_delta` lag
   `s_mult_out` by one cycle, so vec 0 used to inherit `NaN×NaN`'s
   `s_delta = 0`, skip the FTZ clamp, and emit a corrupted output.
@@ -197,11 +199,11 @@ so a vector that fails both `dout` and `error_o` counts twice.
     locks down sign propagation through the rescue path.
   - vec 2: `+1e+30 * +1e-40 = +1e-10` — B subnormal; locks down
     the symmetric (B-side) compensation in `proc_car_sum`.
-  Pre-2.0.2 the DUT produced half the correct value because the
+  Before the fix the DUT produced half the correct value because the
   stored 0 biased exponent of a subnormal operand was used raw in
   `s_car_sum` instead of being promoted to the IEEE-effective
-  value 1. This phase was added during the 2.0.2 PR after the bug
-  was surfaced by extending `tb_lm_math_fpu_mult_cmplx`.
+  value 1. This phase was added with the fix, after the bug was
+  surfaced by extending `tb_lm_math_fpu_mult_cmplx`.
 * 17 exponent-range boundary vectors, built from raw exponent and
   mantissa fields so they scale with `g_data_exp` / `g_data_mant`.
   The validity range that follows applies to the boundary phase only;
@@ -299,16 +301,17 @@ Three paths in `proc_mant_result` depending on the input class:
   shifted right by one in the bit field; smallest denormal
   truncates to ±0 (sign preserved).
 
-Coverage breakdown (20 checks total):
+Coverage breakdown of the default single-precision run (20 checks):
 
-* 12 normals across the value range, including the exact smallest
+* 11 normals and the real-derived `+0.0` (vec 0 to 11), including the exact smallest
   single-precision normal `2.0**(-126)` — that input produces a
   denormal output via the `car = 1` branch, a path that the
   previous set never hit (`2.35e-38 ≈ 2^-125` sits at car=2, one
   bit above).
 * 4 exponent-boundary normals (2.35e-38, 8.5e+37, 2.0, 4.0).
 * 3 denormal-magnitude vectors. Vec 16 (`2.0e-40`) and vec 17
-  (`5.0e-40`) pin the 2.0.1 fix to the `car = 0` branch. Vec 18
+  (`5.0e-40`) pin the `proc_mant_result` denormal fix to the `car = 0`
+  branch. Vec 18
   (`-2.0e-40`) locks down sign propagation on the same branch.
 * 1 raw `-0.0` bit pattern driven via `f_neg_zero` (VHDL `real`
   does not preserve a distinct -0, so `to_float(-0.0)` collapses
@@ -320,8 +323,16 @@ path for those.
 
 The legacy `car = 0` code did `shift_left(s_mant_den, 1)` which
 dropped the implicit '1' and made the output equal to the INPUT
-rather than input/2; the 2.0.1 fix replaces it with a right-shift
-on the denormal mantissa.
+rather than input/2; the fix replaces it with a right-shift on the
+denormal mantissa.
+
+The regression also runs the bench at double precision (11/52),
+registered in `scripts/run_ghdl_tests.py` (`GENERIC_RUNS`), `run_all.do`
+and `run_tb_lm_math_fpu_div2.do`. The stimulus is the same list of real
+values, so at double precision the three denormal-magnitude vectors and
+the single-precision boundary values are ordinary normals: that run sees
+18 normal inputs and two signed zeros (`+0.0` and the raw `-0.0`) and
+checks no subnormal path.
 
 ### `tb_lm_math_fpu_sqrt`
 Comprehensive. Three phases:
@@ -357,6 +368,15 @@ Comprehensive. Three phases:
 The DUT implements digit-by-digit binary sqrt; reference for
 phases 1-2 is `ieee.float_pkg.sqrt`. Special-case outputs (phase
 3) are exact bit-pattern comparisons.
+
+The regression runs the bench twice: at its default double precision
+(11/52) and at single precision (8/23), registered in
+`scripts/run_ghdl_tests.py` (`GENERIC_RUNS`), `run_all.do` and
+`run_tb_lm_math_fpu_sqrt.do`. Both runs make the same 44 checks, but the
+stimulus is a list of real values: at single precision `1e-300` and
+`1e-100` convert to `+0` and `1e+100` and `1e+300` to `+inf`, so those
+four phase 1 and phase 2 inputs take the special-input path in that run;
+the other inputs are normals at both formats.
 
 ### `tb_lm_math_fpu_mult_cmplx`
 Dual-arch: `uut_arch1` (`g_architecture='1'`, 4 multipliers + 2 adders,
@@ -402,7 +422,7 @@ inputs. Three phases on each DUT:
     that the previous denormal set did not cover;
   - negative-subnormal-input × large-normal-input with the
     product BACK in the normal range (`-1e-40 × 1e+30 = -1e-10`).
-    End-to-end lock of the prod 2.0.2 fix (`proc_car_sum`
+    End-to-end lock of the prod fix (`proc_car_sum`
     promoting the stored 0 biased exp of a subnormal operand to
     its effective value 1). Both arches give `(-1e-10, +0)`:
     arch=0's `v_im` benefits from exact cancellation
@@ -528,7 +548,7 @@ Four phases per direction:
   encoded as single in the first place.
 * 6 s2l-denormal vectors covering single-precision denormals
   (1e-40, -1e-40, 5e-39, smallest denormal 2^-149), `+0`
-  (exercises the 2.0.1 zero-detect leg), and min normal single
+  (exercises the zero-detect leg), and min normal single
   (2^-126, boundary case where car=1 so the denormal-
   normalization branch is NOT engaged). Each is checked on both
   DUTs: s2l uses `gen_small_to_large`'s shift-and-rebias path
@@ -541,7 +561,7 @@ Four phases per direction:
   rewritten as a large finite normal instead of producing a
   double +inf; documented limitation).
 
-The s2l direction uncovered the pipeline alignment fix in 2.0.1
+The s2l direction uncovered the pipeline alignment fix
 (`s_car_in_d1` register + explicit zero-detect leg in
 `gen_small_to_large`).
 
@@ -621,7 +641,11 @@ from raw fields, the expected output is built from fields too, and
   `g_sx_din_mant - 2` and `g_sx_din_mant - 1`, with
   `N = f_ceil_log2(g_sx_din_mant)`, each as a single 1 bit and as a 1
   bit followed by all ones. The two `2**(N - 1)` counts sit where the
-  top bit of the count changes. A subnormal input with `lz` leading
+  top bit of the count changes. The 14 cases are not all distinct: at
+  `g_sx_din_mant - 1` the two patterns are the same, and where
+  `2**(N - 1) = g_sx_din_mant - 2` (mantissa 6 or 10) those two counts
+  coincide, so the half → single and 4/6 → 5/20 runs feed 11 distinct
+  subnormal inputs and the 11/52 → 15/112 run 13. A subnormal input with `lz` leading
   zeros gives the output exponent `C_DELTA_BIAS - lz` and the bits
   below its leading 1, left-aligned.
 * Signed zero: the sign is preserved.

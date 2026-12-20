@@ -8,8 +8,9 @@ integration limits for `lm_math_float`.
 
 ## Regression Suite
 
-The repository includes 17 self-checking VHDL testbenches, run as 19
-simulations (`tb_lm_math_fpu_to_fpu_s2l` runs at three formats), with 950
+The repository includes 17 self-checking VHDL testbenches, run as 21
+simulations (`tb_lm_math_fpu_to_fpu_s2l` runs at three formats,
+`tb_lm_math_fpu_div2` and `tb_lm_math_fpu_sqrt` at two), with 998
 documented checks. The testbenches are expected to print `TEST PASSED` and to stop with
 `severity failure` on mismatches.
 
@@ -61,6 +62,9 @@ python3 scripts/run_questa_tests.py
 It starts vsim in `build/questasim`, runs `sim/questasim/run_all.do`, and
 exits non-zero unless every run listed in `scripts/run_ghdl_tests.py`
 passes. It is a local check, not part of CI.
+
+The table below shows the 1.1.0 results (19 runs, 950 checks). It is
+updated at the 2.0.0 release.
 
 | Questa edition | Version | Installed with | Host | Result |
 |---|---|---|---|---|

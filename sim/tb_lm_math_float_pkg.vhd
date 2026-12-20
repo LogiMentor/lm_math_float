@@ -2,17 +2,17 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Copyright 2026 Logimentor
 -- Testbench  : tb_lm_math_float_pkg
--- Description: Self-checking unit test for lm_math_float_pkg helper functions.
---              This complements the arithmetic testbenches, which exercise the
---              package indirectly through the RTL modules.
+-- Description: Self-checking unit test for the rounding constants of
+--              lm_math_float_pkg and the helper functions of
+--              lm_math_float_internal_pkg. This complements the arithmetic
+--              testbenches, which exercise the helpers indirectly through
+--              the RTL modules.
 --
 --              Coverage:
---                * rounding constants;
+--                * rounding constants (lm_math_float_pkg);
 --                * sizing helpers: f_ceil_log2, f_div_ceil, f_max;
---                * bit helpers: f_all_ones, f_int_to_sl;
---                * shift/count helpers: f_divide_by_two, f_count_delta,
---                  f_count_kernel, f_bump_left, f_bump_right,
---                  f_resize_right.
+--                * bit helper: f_all_ones;
+--                * count/shift helpers: f_count_delta, f_resize_right.
 --
 --              Contract-violation assertions are not intentionally triggered
 --              here because they are expected to stop simulation.
@@ -24,6 +24,7 @@ use ieee.numeric_std.all;
 
 library lm_math_float_lib;
 use lm_math_float_lib.lm_math_float_pkg.all;
+use lm_math_float_lib.lm_math_float_internal_pkg.all;
 
 entity tb_lm_math_float_pkg is
 end tb_lm_math_float_pkg;
@@ -35,10 +36,6 @@ architecture tb of tb_lm_math_float_pkg is
   constant C_DELTA_SAMPLE    : unsigned(14 downto 0) := "000101100110100";
   constant C_U_0000          : unsigned(3 downto 0)  := "0000";
   constant C_U_1000          : unsigned(3 downto 0)  := "1000";
-  constant C_KERNEL_SINGLE   : unsigned(6 downto 0)  := "0010000";
-  constant C_BUMP_SAMPLE     : unsigned(12 downto 0) := "0000110100000";
-  constant C_BUMP_LEFT_EXP   : unsigned(12 downto 0) := "1101000000000";
-  constant C_BUMP_RIGHT_EXP  : unsigned(12 downto 0) := "0000000001101";
   constant C_U_1010          : unsigned(3 downto 0)  := "1010";
   constant C_RESIZE_IN       : unsigned(5 downto 0)  := "001101";
   constant C_RESIZE_GROW     : unsigned(9 downto 0)  := "0011010000";
@@ -113,48 +110,12 @@ begin
     check_sl("f_all_ones(1011)", f_all_ones(C_U_1011), '0');
     check_sl("f_all_ones(0)", f_all_ones(C_U_0), '0');
 
-    check_sl("f_int_to_sl(0)", f_int_to_sl(0), '0');
-    check_sl("f_int_to_sl(7)", f_int_to_sl(7), '1');
-    check_sl("f_int_to_sl(-1)", f_int_to_sl(-1), '1');
-
-    check_int("f_divide_by_two(10,4)", f_divide_by_two(10, 4), 5);
-    check_int("f_divide_by_two(-9,4)", f_divide_by_two(-9, 4), -4);
-    check_int("f_divide_by_two(1,1)", f_divide_by_two(1, 1), 0);
-    check_int("f_divide_by_two(0,5)", f_divide_by_two(0, 5), 0);
-
     check_int("f_count_delta(sample)",
               to_integer(f_count_delta(C_DELTA_SAMPLE)), 3);
     check_int("f_count_delta(all zero)",
               to_integer(f_count_delta(C_U_0000)), 4);
     check_int("f_count_delta(msb one)",
               to_integer(f_count_delta(C_U_1000)), 0);
-
-    check_int("f_count_kernel(sample)",
-              to_integer(f_count_kernel(C_DELTA_SAMPLE)), 10);
-    check_int("f_count_kernel(all zero)",
-              to_integer(f_count_kernel(C_U_0000)), 0);
-    check_int("f_count_kernel(single one)",
-              to_integer(f_count_kernel(C_KERNEL_SINGLE)), 1);
-
-    check_unsigned("f_bump_left(sample)",
-                   f_bump_left(C_BUMP_SAMPLE),
-                   C_BUMP_LEFT_EXP);
-    check_unsigned("f_bump_left(all zero)",
-                   f_bump_left(C_U_0000),
-                   C_U_0000);
-    check_unsigned("f_bump_left(already left)",
-                   f_bump_left(C_U_1010),
-                   C_U_1010);
-
-    check_unsigned("f_bump_right(sample)",
-                   f_bump_right(C_BUMP_SAMPLE),
-                   C_BUMP_RIGHT_EXP);
-    check_unsigned("f_bump_right(all zero)",
-                   f_bump_right(C_U_0000),
-                   C_U_0000);
-    check_unsigned("f_bump_right(already right)",
-                   f_bump_right(C_U_1011),
-                   C_U_1011);
 
     check_unsigned("f_resize_right(grow)",
                    f_resize_right(C_RESIZE_IN, 10),

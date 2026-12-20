@@ -71,6 +71,8 @@
 -- Date  Version  Author      Description
 -- 2026  1.0.0    Logimentor  Initial public release.
 -- 2026  1.1.0    Logimentor  Valid pipeline reset; VHDL-93 ranges.
+-- 2026  2.0.0    Logimentor  Correct result exponent with a single-stage
+--                            integer divider.
 --=============================================================================
 
 library ieee;
@@ -111,6 +113,21 @@ architecture a_rtl of lm_math_fpu_div is
   constant C_DATA_W         : natural := g_data_mant + 1;
   constant C_LATENCY        : natural := f_div_ceil(C_DATA_W, g_chunk_size);
   constant C_INTDIV_LATENCY : natural := f_div_ceil(C_DATA_W + 1, g_chunk_size);
+
+  -- Bias that proc_pre_final adds to the result exponent. With an integer
+  -- divider of two or more stages, gen_car_bias adds C_BIAS one stage
+  -- earlier (s_car_res(1)). With a single-stage integer divider
+  -- (g_chunk_size >= g_data_mant + 2) proc_pre_final reads s_car_res(0)
+  -- directly, so it adds C_BIAS itself.
+  function f_pre_final_bias return natural is
+  begin
+    if C_INTDIV_LATENCY = 1 then
+      return C_BIAS;
+    end if;
+    return 0;
+  end function;
+
+  constant C_PRE_FINAL_BIAS : natural := f_pre_final_bias;
 
   type t_scar      is array (0 to C_LATENCY + 3) of signed(g_data_exp downto 0);
   type t_scar_long is array (0 to C_LATENCY + 3) of signed(g_data_exp + 2 downto 0);
@@ -223,18 +240,31 @@ begin
       s_car_den <= s_car_b(1)
                    - signed(std_logic_vector('0' & s_delta_den));
       s_car_res(0) <= resize(s_car_num - s_car_den, s_car_res(0)'length);
-      s_car_res(1) <= s_car_res(0) + C_BIAS;
     end if;
   end process proc_char;
+
+  -- s_car_res(1) holds the biased exponent. Generated only when the integer
+  -- divider has two or more stages: with a single stage, proc_pre_final
+  -- writes s_car_res(1) and adds the bias (C_PRE_FINAL_BIAS).
+  gen_car_bias : if C_INTDIV_LATENCY >= 2 generate
+    proc_car_bias : process(clk_i)
+    begin
+      if rising_edge(clk_i) then
+        s_car_res(1) <= s_car_res(0) + C_BIAS;
+      end if;
+    end process proc_car_bias;
+  end generate gen_car_bias;
 
   proc_pre_final : process(clk_i)
   begin
     if rising_edge(clk_i) then
       if s_int_res(s_int_res'left) = '0' then
-        s_car_res(C_INTDIV_LATENCY) <= s_car_res(C_INTDIV_LATENCY - 1) - 1;
+        s_car_res(C_INTDIV_LATENCY) <= s_car_res(C_INTDIV_LATENCY - 1)
+                                       + C_PRE_FINAL_BIAS - 1;
         s_int_res_d                 <= s_int_res(s_int_res'left - 1 downto 0) & '0';
       else
-        s_car_res(C_INTDIV_LATENCY) <= s_car_res(C_INTDIV_LATENCY - 1);
+        s_car_res(C_INTDIV_LATENCY) <= s_car_res(C_INTDIV_LATENCY - 1)
+                                       + C_PRE_FINAL_BIAS;
         s_int_res_d                 <= s_int_res;
       end if;
     end if;

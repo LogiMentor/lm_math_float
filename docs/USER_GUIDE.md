@@ -265,6 +265,13 @@ settings are:
 | `DIAMOND_DEVICE`, `DIAMOND_SYNTH` | Lattice target and synthesis engine. |
 | `LIBERO_*` | Microchip family, die, package, and speed grade. |
 
+The target and engine settings can also be set without editing the file,
+through environment variables with an `LM_SYNTH_` prefix:
+`LM_SYNTH_VIVADO_PART`, `LM_SYNTH_QUARTUS_FAMILY`,
+`LM_SYNTH_QUARTUS_DEVICE`, `LM_SYNTH_DIAMOND_DEVICE`,
+`LM_SYNTH_DIAMOND_SYNTH`, `LM_SYNTH_LIBERO_FAMILY`, `LM_SYNTH_LIBERO_DIE`,
+`LM_SYNTH_LIBERO_PACKAGE` and `LM_SYNTH_LIBERO_SPEED`.
+
 The directory settings can also be supplied without editing the file:
 
 ```sh
@@ -339,11 +346,12 @@ Other types are rejected. `--generic` works on all four vendors:
 - Diamond: the generated project sets the implementation option
   `HDL_PARAM` (the "HDL Parameters" row of the implementation properties) to
   a Tcl list of `NAME=VALUE`; Diamond's Synplify flow passes each element to
-  Synplify Pro as `set_option -hdl_param -set NAME {VALUE}`. Only the
-  Synplify flow (`DIAMOND_SYNTH=synplify`, the default) is supported: with
-  `LM_SYNTH_DIAMOND_SYNTH=lse` the script stops before any tool starts,
-  because LSE reads most integer values given that way (for example `10`,
-  `23`, `52`) as strings and fails to elaborate.
+  Synplify Pro as `set_option -hdl_param -set NAME {VALUE}`. In the tested
+  Diamond 3.14 LSE flow, several integer overrides, including `10`, `23` and
+  `52`, were interpreted as strings and failed elaboration. Generic overrides
+  therefore require the Synplify flow (`LM_SYNTH_DIAMOND_SYNTH=synplify`, the
+  default): with `LM_SYNTH_DIAMOND_SYNTH=lse` the script stops before any
+  tool starts.
 - Libero: the script writes `synplify_generics.tcl` in the module's work
   directory, one `set_option -hdl_param -set NAME {VALUE}` per override, and
   points the `SYNPLIFY_TCL_FILE` parameter of the `SYNTHESIZE` tool at it.

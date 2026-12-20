@@ -456,7 +456,7 @@ def diamond_hdl_param(generics: list[Generic]) -> str:
 
     Diamond's Synplify flow turns each element into
     set_option -hdl_param -set <name> {<value>}. Its LSE flow is not used with
-    generics: LSE reads most integer values as strings (see main).
+    generics (see main).
     """
     return tcl_quote(" ".join(f"{generic.name}={synplify_generic_value(generic)}" for generic in generics))
 
@@ -1100,14 +1100,16 @@ def main() -> int:
         return 2
 
     # On the requested tools, before discovery: a tool that is not installed
-    # must not be dropped silently here. Diamond's LSE gets the generics as
-    # -hdl_param <name> <value> but reads most integer values (10, 23, 52)
-    # as strings, and the elaboration then fails; Synplify reads them all.
+    # must not be dropped silently here. In the tested Diamond 3.14 LSE flow,
+    # several integer overrides, including 10, 23 and 52, were interpreted as
+    # strings and failed elaboration. Generic overrides therefore require the
+    # Synplify flow.
     selected_tools = args.tools
     if generics and "diamond" in selected_tools and DIAMOND_SYNTH.lower() != "synplify":
         print(
-            f"error: --generic on Diamond needs the Synplify flow, not {DIAMOND_SYNTH}: LSE reads most "
-            "integer values given with -hdl_param as strings; set LM_SYNTH_DIAMOND_SYNTH=synplify",
+            f"error: --generic on Diamond needs the Synplify flow, not {DIAMOND_SYNTH}: in the tested "
+            "Diamond 3.14 LSE flow, several integer overrides, including 10, 23 and 52, were interpreted "
+            "as strings and failed elaboration; set LM_SYNTH_DIAMOND_SYNTH=synplify",
             file=sys.stderr,
         )
         return 2

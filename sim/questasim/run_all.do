@@ -39,9 +39,11 @@ set TB_LIST [list \
 #   11/52 -> 15/112 : g_dout_mant > 64 (double to quad)
 #   div2 11/52      : lm_math_fpu_div2 at double precision
 #   sqrt 8/23       : lm_math_fpu_sqrt at single precision
-#   div 4/3         : lm_math_fpu_div promotion phase at a small format
+#   div 4/3         : lm_math_fpu_div width-generic phases at a small format
 #   div 3/2 c4      : lm_math_fpu_div with a single-stage integer divider
 #   div 8/23 c25    : lm_math_fpu_div with a single-stage integer divider
+#   div 3/9         : lm_math_fpu_div, leading-zero count wider than g_data_exp
+#   sum 3/7         : lm_math_fpu_sum, leading-zero count wider than g_data_exp
 set GENERIC_RUNS [list \
     [list tb_lm_math_fpu_to_fpu_s2l {-gg_sx_din_exp=4 -gg_sx_din_mant=6 -gg_sx_dout_exp=5 -gg_sx_dout_mant=20}] \
     [list tb_lm_math_fpu_to_fpu_s2l {-gg_sx_din_exp=11 -gg_sx_din_mant=52 -gg_sx_dout_exp=15 -gg_sx_dout_mant=112}] \
@@ -50,6 +52,8 @@ set GENERIC_RUNS [list \
     [list tb_lm_math_fpu_div {-gg_data_exp=4 -gg_data_mant=3}] \
     [list tb_lm_math_fpu_div {-gg_data_exp=3 -gg_data_mant=2 -gg_chunk_size=4}] \
     [list tb_lm_math_fpu_div {-gg_chunk_size=25}] \
+    [list tb_lm_math_fpu_div {-gg_data_exp=3 -gg_data_mant=9}] \
+    [list tb_lm_math_fpu_sum {-gg_data_exp=3 -gg_data_mant=7}] \
 ]
 
 # From this file's own folder: vsim looks for a relative name in its working

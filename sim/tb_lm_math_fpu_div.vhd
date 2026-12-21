@@ -80,13 +80,30 @@
 --                  smallest subnormal); they are skipped otherwise.
 --                  Same width condition as phase E.
 --
+--                * 6 leading-zero vectors (phase L), built from raw
+--                  fields: powers of two with the smallest subnormal
+--                  (the largest leading-zero count, g_data_mant - 1)
+--                  as dividend or divisor: smallest subnormal over
+--                  itself (1.0), over twice itself (0.5), over the
+--                  largest power-of-two subnormal and over the
+--                  smallest normal (exact quotients, both signs), and
+--                  the largest power-of-two subnormal over the
+--                  smallest subnormal (2**(g_data_mant - 1), with the
+--                  over-range flag when that is above the largest
+--                  finite binade). dout and error_o are compared
+--                  bit-exact; the quotients are exact, so the same in
+--                  every rounding mode. Same width condition as
+--                  phase E.
+--
 --              The normal, special and denormal phases use real-valued
 --              stimuli chosen for single precision. They run only at
 --              g_data_exp = 8, g_data_mant = 23; at any other format
---              only phases P, E and R run. The regression also runs the
---              bench with a single-stage integer divider
+--              only phases P, E, R and L run. The regression also runs
+--              the bench with a single-stage integer divider
 --              (g_chunk_size >= g_data_mant + 2): 3/2 with
---              g_chunk_size = 4 and 8/23 with g_chunk_size = 25.
+--              g_chunk_size = 4 and 8/23 with g_chunk_size = 25; and
+--              at 3/9, where the leading-zero count of a subnormal
+--              (up to 8) does not fit in g_data_exp bits.
 --
 --              error_o layout (per lm_math_fpu_div):
 --                bit 0 : A finite, B = +/-inf (result is 0)
@@ -125,6 +142,7 @@ architecture tb of tb_lm_math_fpu_div is
   constant C_N_PROM : natural := 2;
   constant C_N_EXP  : natural := 9;
   constant C_N_RNG  : natural := 14;
+  constant C_N_LZ   : natural := 6;
   --* the real-valued phases (normal, special, denormal) hold only at
   --  single precision
   constant C_SINGLE : boolean := (g_data_exp = 8) and (g_data_mant = 23);
@@ -495,6 +513,60 @@ architecture tb of tb_lm_math_fpu_div is
     return "0000000";
   end function;
 
+  --* Phase L helper: +-2**k. Above the largest finite binade it gives the
+  --  infinity (the over-range result of a power-of-two quotient); below
+  --  the smallest normal, the subnormal with the matching fraction bit.
+  function f_p2(sign : std_logic; k : integer) return std_logic_vector is
+    constant C_EMIN : integer := 1 - C_BIAS;
+    variable v : std_logic_vector(C_W - 1 downto 0) := (others => '0');
+  begin
+    v(C_W - 1) := sign;
+    if k > C_BIAS then
+      v(C_W - 2 downto g_data_mant) := (others => '1');
+    elsif k >= C_EMIN then
+      v(C_W - 2 downto g_data_mant) := std_logic_vector(to_unsigned(k + C_BIAS, g_data_exp));
+    else
+      v(k - C_EMIN + g_data_mant) := '1';
+    end if;
+    return v;
+  end function;
+
+  --* Phase L vectors: dividend (sel = 0), divisor (sel = 1), exact
+  --  quotient (sel = 2), all powers of two; C_SUB is the smallest
+  --  subnormal's exponent
+  function f_lz_vec(i : natural; sel : natural) return std_logic_vector is
+    type t_vec3 is array (0 to 2) of std_logic_vector(C_W - 1 downto 0);
+    constant C_EMIN : integer := 1 - C_BIAS;
+    constant C_SUB  : integer := C_EMIN - g_data_mant;
+    variable v : t_vec3;
+  begin
+    case i is
+      when 0 =>  -- smallest subnormal / itself = 1.0
+        v := (f_p2('0', C_SUB), f_p2('0', C_SUB), f_p2('0', 0));
+      when 1 =>  -- smallest subnormal / twice itself = 0.5
+        v := (f_p2('0', C_SUB), f_p2('0', C_SUB + 1), f_p2('0', -1));
+      when 2 =>  -- smallest subnormal / largest power-of-two subnormal
+        v := (f_p2('0', C_SUB), f_p2('0', C_EMIN - 1), f_p2('0', 1 - g_data_mant));
+      when 3 =>  -- smallest subnormal / smallest normal
+        v := (f_p2('0', C_SUB), f_p2('0', C_EMIN), f_p2('0', -g_data_mant));
+      when 4 =>  -- largest power-of-two subnormal / smallest subnormal
+        v := (f_p2('0', C_EMIN - 1), f_p2('0', C_SUB), f_p2('0', g_data_mant - 1));
+      when others =>  -- -smallest subnormal / smallest normal
+        v := (f_p2('1', C_SUB), f_p2('0', C_EMIN), f_p2('1', -g_data_mant));
+    end case;
+    return v(sel);
+  end function;
+
+  --* Phase L expected error_o: vector 4 is over-range when
+  --  2**(g_data_mant - 1) is above the largest finite binade
+  function f_lz_err(i : natural) return std_logic_vector is
+  begin
+    if i = 4 and g_data_mant - 1 > C_BIAS then
+      return "1000000";
+    end if;
+    return "0000000";
+  end function;
+
   type t_slv_w is array (natural range <>) of std_logic_vector(C_W - 1 downto 0);
   type t_slv_7 is array (natural range <>) of std_logic_vector(6 downto 0);
 
@@ -665,6 +737,12 @@ begin
         divisor_i  <= f_rng_vec(i, 1);
         wait until rising_edge(clk_i);
       end loop;
+      --   leading-zero phase
+      for i in 0 to C_N_LZ - 1 loop
+        dividend_i <= f_lz_vec(i, 0);
+        divisor_i  <= f_lz_vec(i, 1);
+        wait until rising_edge(clk_i);
+      end loop;
     end if;
     dv_i <= '0';
     wait;
@@ -824,8 +902,31 @@ begin
         end if;
         wait until rising_edge(clk_i);
       end loop;
+
+      --   leading-zero phase: dout and error_o bit-exact
+      for i in 0 to C_N_LZ - 1 loop
+        wait for 1 ps;
+        if quotient_o /= f_lz_vec(i, 2) then
+          s_n_errors <= s_n_errors + 1;
+          report "div dout mismatch on leading-zero vec " & integer'image(i)
+               & " dividend="   & to_hstring(f_lz_vec(i, 0))
+               & " divisor="    & to_hstring(f_lz_vec(i, 1))
+               & " quotient_o=" & to_hstring(quotient_o)
+               & " expected="   & to_hstring(f_lz_vec(i, 2))
+            severity warning;
+        end if;
+        if error_o /= f_lz_err(i) then
+          s_n_errors <= s_n_errors + 1;
+          report "div error_o mismatch on leading-zero vec " & integer'image(i)
+               & " actual="   & to_hstring(error_o)
+               & " expected=" & to_hstring(f_lz_err(i))
+            severity warning;
+        end if;
+        s_n_checks <= s_n_checks + 2;
+        wait until rising_edge(clk_i);
+      end loop;
     else
-      report "exponent and range phases skipped: they need g_data_exp >= 3 and"
+      report "exponent, range and leading-zero phases skipped: they need g_data_exp >= 3 and"
            & " g_data_mant >= 2 (this run: " & integer'image(g_data_exp)
            & "/" & integer'image(g_data_mant) & ")"
         severity note;

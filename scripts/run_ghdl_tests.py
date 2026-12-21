@@ -107,6 +107,20 @@ GENERIC_RUNS = [
         "8/23, g_chunk_size=25",
         ("g_chunk_size=25",),
     ),
+    # lm_math_fpu_div at 3/9: the leading-zero count of a subnormal (up to
+    # g_data_mant - 1 = 8) does not fit in g_data_exp bits.
+    (
+        "tb_lm_math_fpu_div",
+        "3/9",
+        ("g_data_exp=3", "g_data_mant=9"),
+    ),
+    # lm_math_fpu_sum at 3/7: after a cancellation the leading-zero count
+    # minus one (up to g_data_mant + 1 = 8) does not fit in g_data_exp bits.
+    (
+        "tb_lm_math_fpu_sum",
+        "3/7",
+        ("g_data_exp=3", "g_data_mant=7"),
+    ),
 ]
 
 

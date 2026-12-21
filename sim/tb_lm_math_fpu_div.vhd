@@ -43,7 +43,12 @@
 --                  quotient MSB 1 and 0), the largest normal, the
 --                  smallest normal and an exact subnormal result.
 --                  Vectors 7 and 8 (integer quotient MSB 0) need
---                  g_data_mant >= 3 and are skipped below that.
+--                  g_data_mant >= 3 and are skipped below that. The
+--                  phase runs only when g_data_exp >= 3 and
+--                  g_data_mant >= 2 (the minimum widths 2.0.0 will
+--                  accept); below that it is skipped with a note: at
+--                  g_data_exp = 2 0.5 and 0.75 are subnormal, and at
+--                  g_data_mant = 1 -3.0 and 1.5 are not representable.
 --
 --              The normal, special and denormal phases use real-valued
 --              stimuli chosen for single precision. They run only at
@@ -94,6 +99,9 @@ architecture tb of tb_lm_math_fpu_div is
   constant C_SINGLE : boolean := (g_data_exp = 8) and (g_data_mant = 23);
   --* exponent bias of the format
   constant C_BIAS   : natural := 2**(g_data_exp - 1) - 1;
+  --* the exponent phase needs a 3-bit exponent (0.5 and 0.75 normal)
+  --  and a 2-bit mantissa (1.5 and 3.0 representable)
+  constant C_EXP_PHASE : boolean := (g_data_exp >= 3) and (g_data_mant >= 2);
 
   type t_real_array is array (0 to C_N_NORM - 1) of real;
   constant C_NUM : t_real_array := (
@@ -304,7 +312,9 @@ architecture tb of tb_lm_math_fpu_div is
       v(g_data_mant - 1 downto 0) := (others => '1');
     else
       v(g_data_mant - 1) := v_f(2);
-      v(g_data_mant - 2) := v_f(1);
+      if g_data_mant >= 2 then
+        v(g_data_mant - 2) := v_f(1);
+      end if;
       if g_data_mant >= 3 then
         v(g_data_mant - 3) := v_f(0);
       end if;
@@ -505,11 +515,13 @@ begin
       wait until rising_edge(clk_i);
     end loop;
     --   exponent phase
-    for i in 0 to C_N_EXP - 1 loop
-      dividend_i <= f_exp_vec(i, 0);
-      divisor_i  <= f_exp_vec(i, 1);
-      wait until rising_edge(clk_i);
-    end loop;
+    if C_EXP_PHASE then
+      for i in 0 to C_N_EXP - 1 loop
+        dividend_i <= f_exp_vec(i, 0);
+        divisor_i  <= f_exp_vec(i, 1);
+        wait until rising_edge(clk_i);
+      end loop;
+    end if;
     dv_i <= '0';
     wait;
   end process;
@@ -613,28 +625,35 @@ begin
     end loop;
 
     --   exponent phase: dout bit-exact, error_o all-zero
-    for i in 0 to C_N_EXP - 1 loop
-      wait for 1 ps;
-      if f_exp_valid(i) then
-        if quotient_o /= f_exp_vec(i, 2) then
-          s_n_errors <= s_n_errors + 1;
-          report "div dout mismatch on exponent vec " & integer'image(i)
-               & " dividend="   & to_hstring(f_exp_vec(i, 0))
-               & " divisor="    & to_hstring(f_exp_vec(i, 1))
-               & " quotient_o=" & to_hstring(quotient_o)
-               & " expected="   & to_hstring(f_exp_vec(i, 2))
-            severity warning;
+    if C_EXP_PHASE then
+      for i in 0 to C_N_EXP - 1 loop
+        wait for 1 ps;
+        if f_exp_valid(i) then
+          if quotient_o /= f_exp_vec(i, 2) then
+            s_n_errors <= s_n_errors + 1;
+            report "div dout mismatch on exponent vec " & integer'image(i)
+                 & " dividend="   & to_hstring(f_exp_vec(i, 0))
+                 & " divisor="    & to_hstring(f_exp_vec(i, 1))
+                 & " quotient_o=" & to_hstring(quotient_o)
+                 & " expected="   & to_hstring(f_exp_vec(i, 2))
+              severity warning;
+          end if;
+          if error_o /= "0000000" then
+            s_n_errors <= s_n_errors + 1;
+            report "div error_o /= 0 on exponent vec " & integer'image(i)
+                 & " actual=" & to_hstring(error_o)
+              severity warning;
+          end if;
+          s_n_checks <= s_n_checks + 2;
         end if;
-        if error_o /= "0000000" then
-          s_n_errors <= s_n_errors + 1;
-          report "div error_o /= 0 on exponent vec " & integer'image(i)
-               & " actual=" & to_hstring(error_o)
-            severity warning;
-        end if;
-        s_n_checks <= s_n_checks + 2;
-      end if;
-      wait until rising_edge(clk_i);
-    end loop;
+        wait until rising_edge(clk_i);
+      end loop;
+    else
+      report "exponent phase skipped: it needs g_data_exp >= 3 and"
+           & " g_data_mant >= 2 (this run: " & integer'image(g_data_exp)
+           & "/" & integer'image(g_data_mant) & ")"
+        severity note;
+    end if;
 
     wait for 5 * g_clk_period;
     assert s_n_errors = 0

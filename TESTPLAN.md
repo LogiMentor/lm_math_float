@@ -326,7 +326,11 @@ failed 6 / 18 and 36 / 85 (1.0 / 1.0 gave `02` at 3/2 and `00400000` at
   normal / 2.0 (an exact subnormal), 1.125 / 1.5 = 0.75 and 2.25 / 0.75
   = 3.0. The last two take the integer-quotient MSB = 0 branch of
   `proc_pre_final` and need `g_data_mant >= 3`; they are skipped below
-  that.
+  that. The phase runs only when `g_data_exp >= 3` and
+  `g_data_mant >= 2`, the minimum widths 2.0.0 will accept: at
+  `g_data_exp = 2`, 0.5 and 0.75 are subnormal, and at
+  `g_data_mant = 1`, 1.5 and 3.0 are not representable. Below those
+  widths it is skipped and the bench prints a note.
 
 The DUT's `error_o` bits 0–5 come from a reset-aware pipeline;
 bit 6 (over-range) also has rst behavior (the original shift

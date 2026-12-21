@@ -73,6 +73,7 @@ design, but golden vectors recorded with 1.x differ.
 |---|---|---|---|
 | `lm_math_fpu_rounding` | A subnormal (`car_i = 0`) whose round-up carries into the hidden bit | 1.5 × the smallest normal (mantissa top bit set) | the smallest normal |
 | `lm_math_fpu_div` | A quotient that rounds from the subnormal range up to the smallest normal, for example `3F7FFFFF / 7E800000` at single precision | `00C00000` | `00800000` |
+| `lm_math_fpu_div` | Any operands with `g_chunk_size >= g_data_mant + 2` (single-stage integer divider), for example `3F800000 / 3F800000` with `g_chunk_size = 25` | wrong result exponent in simulation (`00400000`); Vivado and Quartus stop on multiple drivers | the same result as with a smaller `g_chunk_size` (`3F800000`) |
 
 ## Compile order
 

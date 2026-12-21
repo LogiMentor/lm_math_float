@@ -72,7 +72,9 @@
 -- 2026  1.0.0    Logimentor  Initial public release.
 -- 2026  1.1.0    Logimentor  Valid pipeline reset; VHDL-93 ranges.
 -- 2026  2.0.0    Logimentor  Correct result exponent with a single-stage
---                            integer divider.
+--                            integer divider. Exponent difference without
+--                            wrap-around; a zero dividend gives a signed
+--                            zero.
 --=============================================================================
 
 library ieee;
@@ -239,7 +241,12 @@ begin
                    - signed(std_logic_vector('0' & s_delta_num));
       s_car_den <= s_car_b(1)
                    - signed(std_logic_vector('0' & s_delta_den));
-      s_car_res(0) <= resize(s_car_num - s_car_den, s_car_res(0)'length);
+      -- widen before subtracting: the difference of two (g_data_exp + 1)-bit
+      -- values needs g_data_exp + 2 bits, and wrapped for a huge dividend
+      -- over a subnormal divisor or a subnormal (or zero) dividend over a
+      -- huge divisor
+      s_car_res(0) <= resize(s_car_num, s_car_res(0)'length)
+                      - resize(s_car_den, s_car_res(0)'length);
     end if;
   end process proc_char;
 
@@ -274,6 +281,13 @@ begin
   begin
     if rising_edge(clk_i) then
       if rst_n_i = '0' then
+        s_car        <= (others => '0');
+        s_mant       <= (others => '0');
+        s_error_x(0) <= '0';
+      elsif unsigned(s_int_res_d) = 0 then
+        -- zero dividend (the integer quotient of a nonzero dividend is
+        -- never zero): the exponent path holds no value, so force a signed
+        -- zero without the over-range flag
         s_car        <= (others => '0');
         s_mant       <= (others => '0');
         s_error_x(0) <= '0';

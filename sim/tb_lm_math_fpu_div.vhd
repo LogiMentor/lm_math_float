@@ -495,10 +495,12 @@ begin
   --                       computation (delta_den = mant_width) pushes
   --                       car_res past C_MAX_CAR, so proc_final raises
   --                       bit 6 in addition to bit 5;
-  --     vec 8  (inf / 0): bit 6 stays '0' (despite the all-ones int_div
-  --                       quotient the DUT does not raise the
-  --                       over-range flag for this corner -- legacy
-  --                       behavior, documented here);
+  --     vec 8  (inf / 0): the raw exponent difference (all-ones
+  --                       exponent minus the zero divisor's
+  --                       -(mant_width + 1)) is past C_MAX_CAR, so
+  --                       bit 6 fires alongside bit 4, as for vec 5.
+  --                       Up to 1.x the subtraction wrapped around
+  --                       and bit 6 stayed '0';
   --     vec 9  (overflow): result overflows the exponent range, bit 6;
   --     vec 14 (fin / -0): same DUT path as vec 5 (B is +/-0 with
   --                       mant=0 and car=0 -> the proc_errors decode
@@ -508,7 +510,7 @@ begin
   begin
     for i in 0 to C_N_SPEC - 1 loop
       C_SPEC_ERR(i)(5 downto 0) <= f_expected_input_err(C_SPEC_A(i), C_SPEC_B(i));
-      if i = 5 or i = 9 or i = 14 then
+      if i = 5 or i = 8 or i = 9 or i = 14 then
         C_SPEC_ERR(i)(6) <= '1';
       else
         C_SPEC_ERR(i)(6) <= '0';

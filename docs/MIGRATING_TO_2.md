@@ -74,6 +74,10 @@ design, but golden vectors recorded with 1.x differ.
 | `lm_math_fpu_rounding` | A subnormal (`car_i = 0`) whose round-up carries into the hidden bit | 1.5 × the smallest normal (mantissa top bit set) | the smallest normal |
 | `lm_math_fpu_div` | A quotient that rounds from the subnormal range up to the smallest normal, for example `3F7FFFFF / 7E800000` at single precision | `00C00000` | `00800000` |
 | `lm_math_fpu_div` | Any operands with `g_chunk_size >= g_data_mant + 2` (single-stage integer divider), for example `3F800000 / 3F800000` with `g_chunk_size = 25` | wrong result exponent in simulation (`00400000`); Vivado and Quartus stop on multiple drivers | the same result as with a smaller `g_chunk_size` (`3F800000`) |
+| `lm_math_fpu_div` | A zero dividend over a small finite divisor, for example `00000000 / 00000001` (single precision: any divisor below `2^-25`) | a nonzero power of two (`3E000000`), `error_o` all-zero | a signed zero (`00000000`), `error_o` all-zero |
+| `lm_math_fpu_div` | A zero dividend over a large finite divisor, for example `00000000 / 7F000000` (single precision: any divisor from `2^106`) | `7F800000` with `error_o` bit 6 | a signed zero (`00000000`), `error_o` all-zero |
+| `lm_math_fpu_div` | Operand exponents that differ by `2^g_data_exp` or more (256 at single precision, quotients from about `2^255`), for example `7F000000 / 00000001` | zero (`00000000`), `error_o` all-zero | the over-range flag, `error_o` bit 6, as for any overflow (`7F800000` here) |
+| `lm_math_fpu_div` | Special inputs (`error_o` bits 0 to 5 set) whose raw exponent difference wrapped around, for example `+inf / +0` | bit 6 clear | bit 6 set as for finite / 0; bits 0 to 5 unchanged |
 
 ## Compile order
 

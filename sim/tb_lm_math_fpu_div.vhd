@@ -50,10 +50,40 @@
 --                  g_data_exp = 2 0.5 and 0.75 are subnormal, and at
 --                  g_data_mant = 1 -3.0 and 1.5 are not representable.
 --
+--                * 14 range vectors (phase R), built from raw fields:
+--                  a zero dividend over a subnormal, the smallest
+--                  normal, 1.0 and the largest normal (exact signed
+--                  zero, error_o all-zero), the largest finite
+--                  binade or 1.0 over the smallest subnormal (exact
+--                  quotient overflows: signed infinity, error_o =
+--                  "1000000"), and the smallest subnormal over a
+--                  divisor whose exponent is 2**g_data_exp (vector
+--                  10, a control), 2**g_data_exp + 1 (vectors 11 and
+--                  13) or more (vector 12) above the dividend's
+--                  normalized exponent (exact quotient far below the
+--                  smallest subnormal: signed zero, error_o
+--                  all-zero). dout and error_o are compared
+--                  bit-exact. Vectors 0 to 9 give the same result in
+--                  every rounding mode. For vectors 10 to 13 the
+--                  signed zero is the correctly rounded result except
+--                  in the mode that rounds the quotient's magnitude
+--                  up (C_LM_ROUND_INF for vectors 10 to 12,
+--                  C_LM_ROUND_NEGINF for vector 13), where it is the
+--                  smallest subnormal; the core has no sticky bit
+--                  before 2.0.0 M5 and gives zero, so the dout
+--                  compare is skipped in that mode. Vector 10 needs
+--                  g_data_mant >= 3, vectors 11 to 13 need
+--                  g_data_mant >= 4 (below that no finite divisor is
+--                  far enough), and all four need g_data_mant <=
+--                  2**(g_data_exp - 1) (above that the divisor is too
+--                  small for the quotient to fall below half the
+--                  smallest subnormal); they are skipped otherwise.
+--                  Same width condition as phase E.
+--
 --              The normal, special and denormal phases use real-valued
 --              stimuli chosen for single precision. They run only at
 --              g_data_exp = 8, g_data_mant = 23; at any other format
---              only phases P and E run. The regression also runs the
+--              only phases P, E and R run. The regression also runs the
 --              bench with a single-stage integer divider
 --              (g_chunk_size >= g_data_mant + 2): 3/2 with
 --              g_chunk_size = 4 and 8/23 with g_chunk_size = 25.
@@ -94,13 +124,15 @@ architecture tb of tb_lm_math_fpu_div is
   constant C_N_DENO : natural := 9;
   constant C_N_PROM : natural := 2;
   constant C_N_EXP  : natural := 9;
+  constant C_N_RNG  : natural := 14;
   --* the real-valued phases (normal, special, denormal) hold only at
   --  single precision
   constant C_SINGLE : boolean := (g_data_exp = 8) and (g_data_mant = 23);
   --* exponent bias of the format
   constant C_BIAS   : natural := 2**(g_data_exp - 1) - 1;
   --* the exponent phase needs a 3-bit exponent (0.5 and 0.75 normal)
-  --  and a 2-bit mantissa (1.5 and 3.0 representable)
+  --  and a 2-bit mantissa (1.5 and 3.0 representable); the range phase
+  --  runs under the same condition
   constant C_EXP_PHASE : boolean := (g_data_exp >= 3) and (g_data_mant >= 2);
 
   type t_real_array is array (0 to C_N_NORM - 1) of real;
@@ -359,6 +391,110 @@ architecture tb of tb_lm_math_fpu_div is
     return i < 7 or g_data_mant >= 3;
   end function;
 
+  --* Phase R helper: a value from its sign, biased exponent and
+  --  fraction field (frac counts units of the last place; all_ones sets
+  --  every fraction bit without integer arithmetic, so the helper holds
+  --  for any g_data_mant)
+  function f_fld(sign : std_logic; car : natural; frac : natural;
+                 all_ones : boolean := false) return std_logic_vector is
+    variable v : std_logic_vector(C_W - 1 downto 0);
+  begin
+    v := sign & std_logic_vector(to_unsigned(car, g_data_exp))
+              & std_logic_vector(to_unsigned(frac, g_data_mant));
+    if all_ones then
+      v(g_data_mant - 1 downto 0) := (others => '1');
+    end if;
+    return v;
+  end function;
+
+  --* Phase R: vectors 10 to 13 exist at this format (see the header)
+  function f_rng_valid(i : natural) return boolean is
+    constant C_FITS : boolean := g_data_exp >= 31 or g_data_mant <= 2**(g_data_exp - 1);
+  begin
+    if i <= 9 then
+      return true;
+    elsif i = 10 then
+      return g_data_mant >= 3 and C_FITS;
+    end if;
+    return g_data_mant >= 4 and C_FITS;
+  end function;
+
+  --* Phase R: vectors 10 to 13 in the mode that rounds the magnitude
+  --  of their quotient up (dout compare skipped, see the header)
+  function f_rng_rounds_up(i : natural) return boolean is
+  begin
+    if i >= 10 and i <= 12 then
+      return g_round_mode = C_LM_ROUND_INF;
+    elsif i = 13 then
+      return g_round_mode = C_LM_ROUND_NEGINF;
+    end if;
+    return false;
+  end function;
+
+  --* Phase R vectors: dividend (sel = 0), divisor (sel = 1), exact
+  --  quotient (sel = 2). Vectors 0-5 have a zero dividend and a finite
+  --  nonzero divisor: the result is a signed zero with error_o all-zero.
+  --  Vectors 6-9 overflow: the result is a signed infinity with the
+  --  over-range flag (f_rng_err). Vectors 10-13 divide the smallest
+  --  subnormal (normalized exponent 1 - g_data_mant, as a biased
+  --  field) by a divisor 2**g_data_exp exponents above it (vector 10)
+  --  or more: the result is a signed zero with error_o all-zero.
+  function f_rng_vec(i : natural; sel : natural) return std_logic_vector is
+    type t_vec3 is array (0 to 2) of std_logic_vector(C_W - 1 downto 0);
+    constant C_MAXC   : natural := 2 * C_BIAS;       -- largest finite exponent
+    constant C_INFC   : natural := 2 * C_BIAS + 1;   -- all-ones exponent
+    variable v : t_vec3;
+    --  divisor exponent field 2**g_data_exp above the smallest subnormal
+    variable v_far : natural;
+  begin
+    if not f_rng_valid(i) then
+      return f_fld('0', 0, 0);
+    end if;
+    if i >= 10 then
+      v_far := 2**g_data_exp + 1 - g_data_mant;
+    end if;
+    case i is
+      when 0 =>  -- +0 / smallest subnormal = +0
+        v := (f_fld('0', 0, 0), f_fld('0', 0, 1), f_fld('0', 0, 0));
+      when 1 =>  -- -0 / smallest subnormal = -0
+        v := (f_fld('1', 0, 0), f_fld('0', 0, 1), f_fld('1', 0, 0));
+      when 2 =>  -- +0 / -smallest normal = -0
+        v := (f_fld('0', 0, 0), f_fld('1', 1, 0), f_fld('1', 0, 0));
+      when 3 =>  -- +0 / largest normal = +0
+        v := (f_fld('0', 0, 0), f_fld('0', C_MAXC, 0, true), f_fld('0', 0, 0));
+      when 4 =>  -- -0 / -largest normal = +0
+        v := (f_fld('1', 0, 0), f_fld('1', C_MAXC, 0, true), f_fld('0', 0, 0));
+      when 5 =>  -- +0 / 1.0 = +0
+        v := (f_fld('0', 0, 0), f_fld('0', C_BIAS, 0), f_fld('0', 0, 0));
+      when 6 =>  -- 2**bias / smallest subnormal: overflows to +inf
+        v := (f_fld('0', C_MAXC, 0), f_fld('0', 0, 1), f_fld('0', C_INFC, 0));
+      when 7 =>  -- -2**bias / smallest subnormal: overflows to -inf
+        v := (f_fld('1', C_MAXC, 0), f_fld('0', 0, 1), f_fld('1', C_INFC, 0));
+      when 8 =>  -- 2**bias / -smallest subnormal: overflows to -inf
+        v := (f_fld('0', C_MAXC, 0), f_fld('1', 0, 1), f_fld('1', C_INFC, 0));
+      when 9 =>  -- 1.0 / smallest subnormal: overflows to +inf
+        v := (f_fld('0', C_BIAS, 0), f_fld('0', 0, 1), f_fld('0', C_INFC, 0));
+      when 10 =>  -- control: exponent difference -2**g_data_exp, +0
+        v := (f_fld('0', 0, 1), f_fld('0', v_far, 0), f_fld('0', 0, 0));
+      when 11 =>  -- exponent difference -2**g_data_exp - 1, +0
+        v := (f_fld('0', 0, 1), f_fld('0', v_far + 1, 0), f_fld('0', 0, 0));
+      when 12 =>  -- over 2**(largest finite exponent), +0
+        v := (f_fld('0', 0, 1), f_fld('0', C_MAXC, 0), f_fld('0', 0, 0));
+      when others =>  -- -smallest subnormal, difference -2**g_data_exp - 1, -0
+        v := (f_fld('1', 0, 1), f_fld('0', v_far + 1, 0), f_fld('1', 0, 0));
+    end case;
+    return v(sel);
+  end function;
+
+  --* Phase R expected error_o
+  function f_rng_err(i : natural) return std_logic_vector is
+  begin
+    if i >= 6 and i <= 9 then
+      return "1000000";
+    end if;
+    return "0000000";
+  end function;
+
   type t_slv_w is array (natural range <>) of std_logic_vector(C_W - 1 downto 0);
   type t_slv_7 is array (natural range <>) of std_logic_vector(6 downto 0);
 
@@ -426,10 +562,12 @@ begin
   --                       computation (delta_den = mant_width) pushes
   --                       car_res past C_MAX_CAR, so proc_final raises
   --                       bit 6 in addition to bit 5;
-  --     vec 8  (inf / 0): bit 6 stays '0' (despite the all-ones int_div
-  --                       quotient the DUT does not raise the
-  --                       over-range flag for this corner -- legacy
-  --                       behavior, documented here);
+  --     vec 8  (inf / 0): the raw exponent difference (all-ones
+  --                       exponent minus the zero divisor's
+  --                       -(mant_width + 1)) is past C_MAX_CAR, so
+  --                       bit 6 fires alongside bit 4, as for vec 5.
+  --                       Up to 1.x the subtraction wrapped around
+  --                       and bit 6 stayed '0';
   --     vec 9  (overflow): result overflows the exponent range, bit 6;
   --     vec 14 (fin / -0): same DUT path as vec 5 (B is +/-0 with
   --                       mant=0 and car=0 -> the proc_errors decode
@@ -439,7 +577,7 @@ begin
   begin
     for i in 0 to C_N_SPEC - 1 loop
       C_SPEC_ERR(i)(5 downto 0) <= f_expected_input_err(C_SPEC_A(i), C_SPEC_B(i));
-      if i = 5 or i = 9 or i = 14 then
+      if i = 5 or i = 8 or i = 9 or i = 14 then
         C_SPEC_ERR(i)(6) <= '1';
       else
         C_SPEC_ERR(i)(6) <= '0';
@@ -519,6 +657,12 @@ begin
       for i in 0 to C_N_EXP - 1 loop
         dividend_i <= f_exp_vec(i, 0);
         divisor_i  <= f_exp_vec(i, 1);
+        wait until rising_edge(clk_i);
+      end loop;
+      --   range phase
+      for i in 0 to C_N_RNG - 1 loop
+        dividend_i <= f_rng_vec(i, 0);
+        divisor_i  <= f_rng_vec(i, 1);
         wait until rising_edge(clk_i);
       end loop;
     end if;
@@ -648,8 +792,40 @@ begin
         end if;
         wait until rising_edge(clk_i);
       end loop;
+
+      --   range phase: dout and error_o bit-exact
+      for i in 0 to C_N_RNG - 1 loop
+        wait for 1 ps;
+        if f_rng_valid(i) then
+          --  error_o is always compared; dout unless skipped
+          if f_rng_rounds_up(i) then
+            s_n_checks <= s_n_checks + 1;
+          else
+            s_n_checks <= s_n_checks + 2;
+          end if;
+          if not f_rng_rounds_up(i) then
+            if quotient_o /= f_rng_vec(i, 2) then
+              s_n_errors <= s_n_errors + 1;
+              report "div dout mismatch on range vec " & integer'image(i)
+                   & " dividend="   & to_hstring(f_rng_vec(i, 0))
+                   & " divisor="    & to_hstring(f_rng_vec(i, 1))
+                   & " quotient_o=" & to_hstring(quotient_o)
+                   & " expected="   & to_hstring(f_rng_vec(i, 2))
+                severity warning;
+            end if;
+          end if;
+          if error_o /= f_rng_err(i) then
+            s_n_errors <= s_n_errors + 1;
+            report "div error_o mismatch on range vec " & integer'image(i)
+                 & " actual="   & to_hstring(error_o)
+                 & " expected=" & to_hstring(f_rng_err(i))
+              severity warning;
+          end if;
+        end if;
+        wait until rising_edge(clk_i);
+      end loop;
     else
-      report "exponent phase skipped: it needs g_data_exp >= 3 and"
+      report "exponent and range phases skipped: they need g_data_exp >= 3 and"
            & " g_data_mant >= 2 (this run: " & integer'image(g_data_exp)
            & "/" & integer'image(g_data_mant) & ")"
         severity note;

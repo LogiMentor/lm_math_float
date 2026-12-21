@@ -8,7 +8,7 @@ The suite is intended to cover every documented module contract and edge-case
 class, not every possible input bit pattern. It has 17 testbenches, run
 as 24 simulations (`tb_lm_math_fpu_div` in four configurations,
 `tb_lm_math_fpu_to_fpu_s2l` at three formats, `tb_lm_math_fpu_div2` and
-`tb_lm_math_fpu_sqrt` at two), with 1161 checks; `TESTPLAN.md` gives the count per testbench.
+`tb_lm_math_fpu_sqrt` at two), with 1259 checks; `TESTPLAN.md` gives the count per testbench.
 
 | Source module | Direct regression | Additional exercised through | Covered classes |
 |---|---|---|---|
@@ -19,7 +19,7 @@ as 24 simulations (`tb_lm_math_fpu_div` in four configurations,
 | `lm_math_fpu_rounding` | `tb_lm_math_fpu_rounding` | sum/product/division paths | Four rounding modes, sign x guard matrix, mantissa overflow exponent bump, subnormal rounding up to the smallest normal in every mode and sign that rounds up, subnormal round-up that stays subnormal. |
 | `lm_math_fpu_sum` | `tb_lm_math_fpu_sum` | `lm_math_fpu_mult_cmplx` | Add/subtract, normal vectors, exact cancellation, alignment saturation, special-input error bits, denormal arithmetic, `dv_pre_o` invariant. |
 | `lm_math_fpu_prod` | `tb_lm_math_fpu_prod` | `lm_math_fpu_mult_cmplx` | Normal product, special-input error bits, FTZ products, subnormal-input normal-result rescue cases, bit-exact exponent-range boundaries (largest finite binade, overflow, FTZ boundary). |
-| `lm_math_fpu_div` | `tb_lm_math_fpu_div`, `tb_lm_math_fpu_div_rst` | none | Normal division, special-input error bits, divide-by-zero, over-range, denormal/boundary paths, quotient rounding from the subnormal range up to the smallest normal (bit-exact, also at 4/3), exact quotients that check the result exponent, single-stage integer divider (3/2 with `g_chunk_size` 4, 8/23 with 25), valid-pipeline start-up and reset clearing, clean recovery after mid-stream reset. |
+| `lm_math_fpu_div` | `tb_lm_math_fpu_div`, `tb_lm_math_fpu_div_rst` | none | Normal division, special-input error bits, divide-by-zero, over-range, denormal/boundary paths, quotient rounding from the subnormal range up to the smallest normal (bit-exact, also at 4/3), exact quotients that check the result exponent, a zero dividend over subnormal to largest divisors and overflow past the exponent range (bit-exact, with `error_o`), single-stage integer divider (3/2 with `g_chunk_size` 4, 8/23 with 25), valid-pipeline start-up and reset clearing, clean recovery after mid-stream reset. |
 | `lm_math_fpu_div2` | `tb_lm_math_fpu_div2` | none | Normal divide-by-two, exponent boundaries, denormal-magnitude cases, negative denormal sign propagation, raw negative zero pattern. Also run at double precision, where all inputs are normals or signed zeros (no subnormal path). |
 | `lm_math_fpu_sqrt` | `tb_lm_math_fpu_sqrt`, `tb_lm_math_fpu_sqrt_rst` | none | Normal square root, back-to-back operation, zero/infinity/NaN/negative/denormal special cases, mid-stream reset recovery. Also run at single precision, where the 1e±100 and 1e±300 inputs become +0 or +inf. |
 | `lm_math_fpu_mult_cmplx` | `tb_lm_math_fpu_mult_cmplx` | none | 3- and 4-multiplier architectures, normal complex products, special operands in every component position, denormal/boundary behavior. |

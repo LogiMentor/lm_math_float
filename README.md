@@ -217,7 +217,7 @@ repository root or under source/script/documentation directories.
 The suite contains 17 self-checking testbenches, run as 24 simulations
 (`tb_lm_math_fpu_div` runs in four configurations, `tb_lm_math_fpu_to_fpu_s2l`
 at three formats, `tb_lm_math_fpu_div2` and `tb_lm_math_fpu_sqrt` at two),
-with 1161 documented checks.
+with 1259 documented checks.
 Coverage includes direct helper regressions, normal arithmetic, selected IEEE
 special encodings, subnormal and flush-to-zero behavior, conversion
 boundaries, complex-product architectures, mid-stream reset tests for the

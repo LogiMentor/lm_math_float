@@ -74,8 +74,37 @@ synthesized netlists unchanged. The fix under Fixed changes results.
   stages are unchanged. Resolves "lm_math_fpu_div: s_car_res has two drivers
   when the integer divider latency is one". The regression also runs
   `tb_lm_math_fpu_div` with a single-stage integer divider at 3/2 and at
-  8/23; the suite is now 17 testbenches, run as 24 simulations, with 1161
-  checks.
+  8/23.
+- `lm_math_fpu_div`, zero dividend and exponent range. A zero dividend over
+  a finite nonzero divisor now gives a signed zero with `error_o` all-zero
+  in every case. Before, at single precision, a divisor below `2^-25` gave
+  a nonzero power of two (for example `00000000 / 00000001` gave
+  `3E000000`) and a divisor of `2^106` or more gave `+-inf` with the
+  over-range flag (bit 6). The exponent difference no longer wraps around,
+  which changes results in both directions when the operand exponents
+  differ by more than the signed exponent arithmetic holds
+  (`2^g_data_exp`, 256 at single precision):
+  - Positive overflow: a quotient from about `2^255` up now gets the
+    over-range flag like any other overflow, instead of zero without a flag
+    (for example `7F000000 / 00000001` gave `00000000` and now gives
+    `7F800000` with bit 6).
+  - Negative wrap: a nonzero dividend far below a huge finite divisor
+    (exponent difference below `-256`) now gives a signed zero with
+    `error_o` all-zero, instead of a flagged infinity (for example
+    `00000001 / 75800000` and `00000001 / 7F000000` gave `7F800000` with
+    bit 6 and now give `00000000`; `00000001 / 75000000`, difference
+    `-256`, was already correct).
+
+  For the special input classes (`error_o` bits 0 to 5), those bits are
+  unchanged. Bit 6 and the quotient, documented as computed from the raw
+  fields, now follow the exponent difference without wrap-around, so bit 6
+  can be set or cleared: `+inf / +0` now sets it alongside bit 4 (`10`
+  becomes `50`), as finite / 0 already did, and `00000000 / 7F800000` no
+  longer sets it (`41` becomes `01`). Latency and ports are unchanged.
+  Resolves "lm_math_fpu_div: wrong results for subnormal divisors (0 / tiny
+  gives nonzero, huge / smallest subnormal gives zero)".
+  `tb_lm_math_fpu_div` has a new range phase; the suite is now 17
+  testbenches, run as 24 simulations, with 1259 checks.
 
 ## [1.1.0] - 2026-12-19
 

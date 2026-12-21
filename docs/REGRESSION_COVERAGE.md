@@ -8,7 +8,7 @@ The suite is intended to cover every documented module contract and edge-case
 class, not every possible input bit pattern. It has 17 testbenches, run
 as 24 simulations (`tb_lm_math_fpu_div` in four configurations,
 `tb_lm_math_fpu_to_fpu_s2l` at three formats, `tb_lm_math_fpu_div2` and
-`tb_lm_math_fpu_sqrt` at two), with 1241 checks; `TESTPLAN.md` gives the count per testbench.
+`tb_lm_math_fpu_sqrt` at two), with 1259 checks; `TESTPLAN.md` gives the count per testbench.
 
 | Source module | Direct regression | Additional exercised through | Covered classes |
 |---|---|---|---|

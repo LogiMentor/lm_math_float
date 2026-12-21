@@ -50,15 +50,35 @@
 --                  g_data_exp = 2 0.5 and 0.75 are subnormal, and at
 --                  g_data_mant = 1 -3.0 and 1.5 are not representable.
 --
---                * 10 range vectors (phase R), built from raw fields:
+--                * 14 range vectors (phase R), built from raw fields:
 --                  a zero dividend over a subnormal, the smallest
 --                  normal, 1.0 and the largest normal (exact signed
---                  zero, error_o all-zero), and the largest finite
+--                  zero, error_o all-zero), the largest finite
 --                  binade or 1.0 over the smallest subnormal (exact
 --                  quotient overflows: signed infinity, error_o =
---                  "1000000"). dout and error_o are compared
---                  bit-exact; the results are the same in every
---                  rounding mode. Same width condition as phase E.
+--                  "1000000"), and the smallest subnormal over a
+--                  divisor whose exponent is 2**g_data_exp (vector
+--                  10, a control), 2**g_data_exp + 1 (vectors 11 and
+--                  13) or more (vector 12) above the dividend's
+--                  normalized exponent (exact quotient far below the
+--                  smallest subnormal: signed zero, error_o
+--                  all-zero). dout and error_o are compared
+--                  bit-exact. Vectors 0 to 9 give the same result in
+--                  every rounding mode. For vectors 10 to 13 the
+--                  signed zero is the correctly rounded result except
+--                  in the mode that rounds the quotient's magnitude
+--                  up (C_LM_ROUND_INF for vectors 10 to 12,
+--                  C_LM_ROUND_NEGINF for vector 13), where it is the
+--                  smallest subnormal; the core has no sticky bit
+--                  before 2.0.0 M5 and gives zero, so the dout
+--                  compare is skipped in that mode. Vector 10 needs
+--                  g_data_mant >= 3, vectors 11 to 13 need
+--                  g_data_mant >= 4 (below that no finite divisor is
+--                  far enough), and all four need g_data_mant <=
+--                  2**(g_data_exp - 1) (above that the divisor is too
+--                  small for the quotient to fall below half the
+--                  smallest subnormal); they are skipped otherwise.
+--                  Same width condition as phase E.
 --
 --              The normal, special and denormal phases use real-valued
 --              stimuli chosen for single precision. They run only at
@@ -104,7 +124,7 @@ architecture tb of tb_lm_math_fpu_div is
   constant C_N_DENO : natural := 9;
   constant C_N_PROM : natural := 2;
   constant C_N_EXP  : natural := 9;
-  constant C_N_RNG  : natural := 10;
+  constant C_N_RNG  : natural := 14;
   --* the real-valued phases (normal, special, denormal) hold only at
   --  single precision
   constant C_SINGLE : boolean := (g_data_exp = 8) and (g_data_mant = 23);
@@ -387,17 +407,52 @@ architecture tb of tb_lm_math_fpu_div is
     return v;
   end function;
 
+  --* Phase R: vectors 10 to 13 exist at this format (see the header)
+  function f_rng_valid(i : natural) return boolean is
+    constant C_FITS : boolean := g_data_exp >= 31 or g_data_mant <= 2**(g_data_exp - 1);
+  begin
+    if i <= 9 then
+      return true;
+    elsif i = 10 then
+      return g_data_mant >= 3 and C_FITS;
+    end if;
+    return g_data_mant >= 4 and C_FITS;
+  end function;
+
+  --* Phase R: vectors 10 to 13 in the mode that rounds the magnitude
+  --  of their quotient up (dout compare skipped, see the header)
+  function f_rng_rounds_up(i : natural) return boolean is
+  begin
+    if i >= 10 and i <= 12 then
+      return g_round_mode = C_LM_ROUND_INF;
+    elsif i = 13 then
+      return g_round_mode = C_LM_ROUND_NEGINF;
+    end if;
+    return false;
+  end function;
+
   --* Phase R vectors: dividend (sel = 0), divisor (sel = 1), exact
   --  quotient (sel = 2). Vectors 0-5 have a zero dividend and a finite
   --  nonzero divisor: the result is a signed zero with error_o all-zero.
   --  Vectors 6-9 overflow: the result is a signed infinity with the
-  --  over-range flag (f_rng_err).
+  --  over-range flag (f_rng_err). Vectors 10-13 divide the smallest
+  --  subnormal (normalized exponent 1 - g_data_mant, as a biased
+  --  field) by a divisor 2**g_data_exp exponents above it (vector 10)
+  --  or more: the result is a signed zero with error_o all-zero.
   function f_rng_vec(i : natural; sel : natural) return std_logic_vector is
     type t_vec3 is array (0 to 2) of std_logic_vector(C_W - 1 downto 0);
     constant C_MAXC   : natural := 2 * C_BIAS;       -- largest finite exponent
     constant C_INFC   : natural := 2 * C_BIAS + 1;   -- all-ones exponent
     variable v : t_vec3;
+    --  divisor exponent field 2**g_data_exp above the smallest subnormal
+    variable v_far : natural;
   begin
+    if not f_rng_valid(i) then
+      return f_fld('0', 0, 0);
+    end if;
+    if i >= 10 then
+      v_far := 2**g_data_exp + 1 - g_data_mant;
+    end if;
     case i is
       when 0 =>  -- +0 / smallest subnormal = +0
         v := (f_fld('0', 0, 0), f_fld('0', 0, 1), f_fld('0', 0, 0));
@@ -417,8 +472,16 @@ architecture tb of tb_lm_math_fpu_div is
         v := (f_fld('1', C_MAXC, 0), f_fld('0', 0, 1), f_fld('1', C_INFC, 0));
       when 8 =>  -- 2**bias / -smallest subnormal: overflows to -inf
         v := (f_fld('0', C_MAXC, 0), f_fld('1', 0, 1), f_fld('1', C_INFC, 0));
-      when others =>  -- 1.0 / smallest subnormal: overflows to +inf
+      when 9 =>  -- 1.0 / smallest subnormal: overflows to +inf
         v := (f_fld('0', C_BIAS, 0), f_fld('0', 0, 1), f_fld('0', C_INFC, 0));
+      when 10 =>  -- control: exponent difference -2**g_data_exp, +0
+        v := (f_fld('0', 0, 1), f_fld('0', v_far, 0), f_fld('0', 0, 0));
+      when 11 =>  -- exponent difference -2**g_data_exp - 1, +0
+        v := (f_fld('0', 0, 1), f_fld('0', v_far + 1, 0), f_fld('0', 0, 0));
+      when 12 =>  -- over 2**(largest finite exponent), +0
+        v := (f_fld('0', 0, 1), f_fld('0', C_MAXC, 0), f_fld('0', 0, 0));
+      when others =>  -- -smallest subnormal, difference -2**g_data_exp - 1, -0
+        v := (f_fld('1', 0, 1), f_fld('0', v_far + 1, 0), f_fld('1', 0, 0));
     end case;
     return v(sel);
   end function;
@@ -426,7 +489,7 @@ architecture tb of tb_lm_math_fpu_div is
   --* Phase R expected error_o
   function f_rng_err(i : natural) return std_logic_vector is
   begin
-    if i >= 6 then
+    if i >= 6 and i <= 9 then
       return "1000000";
     end if;
     return "0000000";
@@ -733,23 +796,32 @@ begin
       --   range phase: dout and error_o bit-exact
       for i in 0 to C_N_RNG - 1 loop
         wait for 1 ps;
-        if quotient_o /= f_rng_vec(i, 2) then
-          s_n_errors <= s_n_errors + 1;
-          report "div dout mismatch on range vec " & integer'image(i)
-               & " dividend="   & to_hstring(f_rng_vec(i, 0))
-               & " divisor="    & to_hstring(f_rng_vec(i, 1))
-               & " quotient_o=" & to_hstring(quotient_o)
-               & " expected="   & to_hstring(f_rng_vec(i, 2))
-            severity warning;
+        if f_rng_valid(i) then
+          --  error_o is always compared; dout unless skipped
+          if f_rng_rounds_up(i) then
+            s_n_checks <= s_n_checks + 1;
+          else
+            s_n_checks <= s_n_checks + 2;
+          end if;
+          if not f_rng_rounds_up(i) then
+            if quotient_o /= f_rng_vec(i, 2) then
+              s_n_errors <= s_n_errors + 1;
+              report "div dout mismatch on range vec " & integer'image(i)
+                   & " dividend="   & to_hstring(f_rng_vec(i, 0))
+                   & " divisor="    & to_hstring(f_rng_vec(i, 1))
+                   & " quotient_o=" & to_hstring(quotient_o)
+                   & " expected="   & to_hstring(f_rng_vec(i, 2))
+                severity warning;
+            end if;
+          end if;
+          if error_o /= f_rng_err(i) then
+            s_n_errors <= s_n_errors + 1;
+            report "div error_o mismatch on range vec " & integer'image(i)
+                 & " actual="   & to_hstring(error_o)
+                 & " expected=" & to_hstring(f_rng_err(i))
+              severity warning;
+          end if;
         end if;
-        if error_o /= f_rng_err(i) then
-          s_n_errors <= s_n_errors + 1;
-          report "div error_o mismatch on range vec " & integer'image(i)
-               & " actual="   & to_hstring(error_o)
-               & " expected=" & to_hstring(f_rng_err(i))
-            severity warning;
-        end if;
-        s_n_checks <= s_n_checks + 2;
         wait until rising_edge(clk_i);
       end loop;
     else

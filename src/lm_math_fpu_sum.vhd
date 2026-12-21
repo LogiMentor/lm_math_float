@@ -51,6 +51,8 @@
 -- Date  Version  Author      Description
 -- 2026  1.0.0    Logimentor  Initial public release.
 -- 2026  1.1.0    Logimentor  Latency documentation in the header.
+-- 2026  2.0.0    Logimentor  Leading-zero count wide enough for
+--                            g_data_mant + 1 >= 2**g_data_exp.
 --=============================================================================
 
 library ieee;
@@ -90,6 +92,13 @@ architecture a_rtl of lm_math_fpu_sum is
   constant C_CAR     : natural := g_data_exp;
   constant C_MANT    : natural := g_data_mant;
   constant C_MAX_CAR : natural := 2**g_data_exp - 2;
+  -- Width of s_res_shift, the leading-zero count of the
+  -- (g_data_mant + 4)-bit s_result minus one. The count goes up to
+  -- g_data_mant + 4 (zero result), so it needs
+  -- f_ceil_log2(g_data_mant + 5) bits; g_data_exp bits are kept as the
+  -- minimum, so the width only grows when g_data_mant + 4 >
+  -- 2**g_data_exp - 1.
+  constant C_SHIFT_W : natural := f_max(C_CAR, f_ceil_log2(C_MANT + 5));
 
   -- Total pipeline latency from the rising_edge that samples dv_i = '1'
   -- to the rising_edge that produces dv_o = '1'. All other alignment
@@ -143,8 +152,8 @@ architecture a_rtl of lm_math_fpu_sum is
   signal s_a_is_denorm        : std_logic;
   signal s_b_is_denorm        : std_logic;
   signal s_delta              : unsigned(C_CAR - 1 downto 0);
-  signal s_res_shift          : unsigned(C_CAR - 1 downto 0);
-  signal s_res_shift_d        : unsigned(C_CAR - 1 downto 0);
+  signal s_res_shift          : unsigned(C_SHIFT_W - 1 downto 0);
+  signal s_res_shift_d        : unsigned(C_SHIFT_W - 1 downto 0);
   signal s_testcar            : std_logic_vector(1 downto 0);
   signal s_go_to_sum          : std_logic;
   signal s_go_to_sum_d        : std_logic;
@@ -373,7 +382,8 @@ begin
   begin
     if rising_edge(clk_i) then
       if unsigned(s_car_large_d) > s_res_shift then
-        s_car_test <= unsigned(s_car_large_d) - s_res_shift;
+        -- less than s_car_large_d, so it fits in C_CAR bits
+        s_car_test <= resize(unsigned(s_car_large_d) - s_res_shift, C_CAR);
         s_testcar  <= "11";
       elsif unsigned(s_car_large_d) = s_res_shift then
         s_car_test <= (others => '0');

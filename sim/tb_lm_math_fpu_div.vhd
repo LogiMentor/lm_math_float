@@ -372,13 +372,18 @@ architecture tb of tb_lm_math_fpu_div is
   end function;
 
   --* Phase R helper: a value from its sign, biased exponent and
-  --  fraction field (frac counts units of the last place)
-  function f_fld(sign : std_logic; car : natural; frac : natural)
-    return std_logic_vector is
+  --  fraction field (frac counts units of the last place; all_ones sets
+  --  every fraction bit without integer arithmetic, so the helper holds
+  --  for any g_data_mant)
+  function f_fld(sign : std_logic; car : natural; frac : natural;
+                 all_ones : boolean := false) return std_logic_vector is
     variable v : std_logic_vector(C_W - 1 downto 0);
   begin
     v := sign & std_logic_vector(to_unsigned(car, g_data_exp))
               & std_logic_vector(to_unsigned(frac, g_data_mant));
+    if all_ones then
+      v(g_data_mant - 1 downto 0) := (others => '1');
+    end if;
     return v;
   end function;
 
@@ -389,7 +394,6 @@ architecture tb of tb_lm_math_fpu_div is
   --  over-range flag (f_rng_err).
   function f_rng_vec(i : natural; sel : natural) return std_logic_vector is
     type t_vec3 is array (0 to 2) of std_logic_vector(C_W - 1 downto 0);
-    constant C_ONES   : natural := 2**g_data_mant - 1;
     constant C_MAXC   : natural := 2 * C_BIAS;       -- largest finite exponent
     constant C_INFC   : natural := 2 * C_BIAS + 1;   -- all-ones exponent
     variable v : t_vec3;
@@ -402,9 +406,9 @@ architecture tb of tb_lm_math_fpu_div is
       when 2 =>  -- +0 / -smallest normal = -0
         v := (f_fld('0', 0, 0), f_fld('1', 1, 0), f_fld('1', 0, 0));
       when 3 =>  -- +0 / largest normal = +0
-        v := (f_fld('0', 0, 0), f_fld('0', C_MAXC, C_ONES), f_fld('0', 0, 0));
+        v := (f_fld('0', 0, 0), f_fld('0', C_MAXC, 0, true), f_fld('0', 0, 0));
       when 4 =>  -- -0 / -largest normal = +0
-        v := (f_fld('1', 0, 0), f_fld('1', C_MAXC, C_ONES), f_fld('0', 0, 0));
+        v := (f_fld('1', 0, 0), f_fld('1', C_MAXC, 0, true), f_fld('0', 0, 0));
       when 5 =>  -- +0 / 1.0 = +0
         v := (f_fld('0', 0, 0), f_fld('0', C_BIAS, 0), f_fld('0', 0, 0));
       when 6 =>  -- 2**bias / smallest subnormal: overflows to +inf

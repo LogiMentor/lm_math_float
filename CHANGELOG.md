@@ -131,9 +131,10 @@ synthesized netlists unchanged. The fix under Fixed changes results.
   4/15) a finite dividend over zero now sets bit 6 alongside bit 5, as it
   does at single precision. In `lm_math_fpu_sum` at the affected formats
   the raw `dout` of an infinity against a finite operand with nearly the
-  same raw fields changes too (at 3/7, largest finite + -inf gave `780` and
-  gives `420`, with `error_o = 8` both times). Latency and ports are
-  unchanged. Resolves "lm_math_fpu_div:
+  same raw fields changes too: at 3/7, `37F + 780` (largest finite + -inf)
+  gave `780`, which is -inf only by chance, and now gives `420`, with
+  `error_o = 8` both times. `dout` is a raw-field value whenever `error_o`
+  is nonzero and must not be used then. Latency and ports are unchanged. Resolves "lm_math_fpu_div:
   subnormal operands are wrong when g_data_mant > 2**g_data_exp".
   `tb_lm_math_fpu_div` and `tb_lm_math_fpu_sum` have a new leading-zero
   phase, and the regression runs them at 3/9 and 3/7; the suite is now 17

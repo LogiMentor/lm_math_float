@@ -83,7 +83,7 @@ design, but golden vectors recorded with 1.x differ.
 | `lm_math_fpu_div` | `g_data_mant = 2**g_data_exp - 1` or `2**g_data_exp` (for example 3/7, 4/15), where only the count of a zero significand did not fit: a finite dividend over zero | `error_o` bit 5 only | bits 5 and 6, as at single precision; bits 0 to 5 never change |
 | `lm_math_fpu_sum` | `g_data_mant + 1 >= 2**g_data_exp` (for example 3/7, 4/15, 5/31): a cancellation into the subnormal range, for example `0FF + 500` at 3/7 | a normal number near the operands (`501`) | the subnormal result (`401`) |
 | `lm_math_fpu_mult_cmplx` | The same formats as `lm_math_fpu_sum`: a real or imaginary part that cancels into the subnormal range | as `lm_math_fpu_sum` | as `lm_math_fpu_sum` |
-| `lm_math_fpu_sum` | The same formats: an infinity against a finite operand with nearly the same raw fields (`error_o` bit 2 or 3 set), for example largest finite + -inf at 3/7 | raw `dout` `780` | raw `dout` `420`; `error_o` unchanged (`8`), `dout` documented as raw while `error_o` is nonzero |
+| `lm_math_fpu_sum` | The same formats: an infinity against a finite operand with nearly the same raw fields (`error_o` bit 2 or 3 set), for example `37F + 780` (largest finite + -inf) at 3/7 | `780`, which is -inf only by chance | `420`; `error_o` unchanged (`8`). **`dout` is a raw-field value whenever `error_o` is nonzero and must not be used then**; canonical special outputs may come in a later minor |
 
 ## Compile order
 

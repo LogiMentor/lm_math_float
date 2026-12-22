@@ -128,8 +128,11 @@ synthesized netlists unchanged. The fix under Fixed changes results.
   special inputs, whose quotient and `error_o` bit 6 are documented as
   computed from the raw fields: in `lm_math_fpu_div` at
   `g_data_mant = 2**g_data_exp - 1` or `2**g_data_exp` (for example 3/7 and
-  4/15) a finite dividend over zero now sets bit 6 alongside bit 5, as it
-  does at single precision. In `lm_math_fpu_sum` at the affected formats
+  4/15) a finite division by zero keeps bit 5 set; bit 6 can additionally
+  be set, depending on the raw exponent calculation, and the raw quotient
+  can change with unchanged flags (at 3/7, `080 / 000` goes from `20` to
+  `60`, and `001 / 000` stays `20` with the quotient `010` becoming
+  `300`). In `lm_math_fpu_sum` at the affected formats
   the raw `dout` of an infinity against a finite operand with nearly the
   same raw fields changes too: at 3/7, `37F + 780` (largest finite + -inf)
   gave `780`, which is -inf only by chance, and now gives `420`, with

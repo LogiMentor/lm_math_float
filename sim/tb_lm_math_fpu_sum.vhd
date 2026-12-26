@@ -68,9 +68,10 @@
 --                  and vector 7 is a control with a smaller subnormal
 --                  result. The cancelling DUT (add for even vectors,
 --                  sub for odd ones) is compared bit-exact; the other
---                  DUT is compared against ieee.float_pkg (+-1 ULP);
---                  error_o = "0000" on both. Same width condition as
---                  phase L;
+--                  DUT is compared against ieee.float_pkg (+-1 ULP)
+--                  when g_data_mant >= 3 (float_pkg rejects narrower
+--                  fractions); error_o = "0000" on both. Same width
+--                  condition as phase L;
 --                * dv_pre_o leads dv_o by exactly one clock (one-shot
 --                  invariant check throughout simulation).
 --              The normal and denormal phases use real-valued stimuli
@@ -119,6 +120,8 @@ architecture tb of tb_lm_math_fpu_sum is
   constant C_SP      : boolean := (g_data_exp = 8) and (g_data_mant = 23);
   --* phase L needs four distinct binades below the largest finite one
   constant C_LZ_PHASE : boolean := (g_data_exp >= 3) and (g_data_mant >= 2);
+  --* ieee.float_pkg arithmetic needs a fraction of at least 3 bits
+  constant C_CS_REF  : boolean := g_data_mant >= 3;
   constant C_BIAS    : natural := 2**(g_data_exp - 1) - 1;
   constant C_MAXC    : natural := 2**g_data_exp - 2;
 
@@ -688,12 +691,21 @@ begin
         wait until rising_edge(clk_i);
       end loop;
       --   ---- cancellation phase: the cancelling DUT bit-exact, the other
-      --   within 1 ULP of float_pkg, error_o = "0000" on both
+      --   within 1 ULP of float_pkg (only when C_CS_REF), error_o = "0000"
+      --   on both
+      if not C_CS_REF then
+        report "cancellation phase: the float_pkg check of the non-cancelling DUT"
+             & " is skipped, it needs g_data_mant >= 3 (this run: "
+             & integer'image(g_data_exp) & "/" & integer'image(g_data_mant) & ")"
+          severity note;
+      end if;
       for i in 0 to C_N_CS - 1 loop
-        v_a := to_float(f_cs_op(i, 0), g_data_exp, g_data_mant);
-        v_b := to_float(f_cs_op(i, 1), g_data_exp, g_data_mant);
-        v_ref_add := v_a + v_b;
-        v_ref_sub := v_a - v_b;
+        if C_CS_REF then
+          v_a := to_float(f_cs_op(i, 0), g_data_exp, g_data_mant);
+          v_b := to_float(f_cs_op(i, 1), g_data_exp, g_data_mant);
+          v_ref_add := v_a + v_b;
+          v_ref_sub := v_a - v_b;
+        end if;
         wait for 1 ps;
         if i mod 2 = 0 then
           if dout_add /= f_cs_exact(i) then
@@ -703,7 +715,7 @@ begin
                    & " dout=" & to_hstring(dout_add) & " expected=" & to_hstring(f_cs_exact(i))
               severity warning;
           end if;
-          if not f_within_1ulp(dout_sub, to_slv(v_ref_sub)) then
+          if C_CS_REF and not f_within_1ulp(dout_sub, to_slv(v_ref_sub)) then
             s_n_errors <= s_n_errors + 1;
             report "sum(sub) mismatch on cancellation vec " & integer'image(i)
                    & " dout=" & to_hstring(dout_sub) & " ref=" & to_hstring(to_slv(v_ref_sub))
@@ -717,7 +729,7 @@ begin
                    & " dout=" & to_hstring(dout_sub) & " expected=" & to_hstring(f_cs_exact(i))
               severity warning;
           end if;
-          if not f_within_1ulp(dout_add, to_slv(v_ref_add)) then
+          if C_CS_REF and not f_within_1ulp(dout_add, to_slv(v_ref_add)) then
             s_n_errors <= s_n_errors + 1;
             report "sum(add) mismatch on cancellation vec " & integer'image(i)
                    & " dout=" & to_hstring(dout_add) & " ref=" & to_hstring(to_slv(v_ref_add))
@@ -730,7 +742,7 @@ begin
                  & " add=" & to_hstring(err_add) & " sub=" & to_hstring(err_sub)
             severity warning;
         end if;
-        s_n_checks <= s_n_checks + 4;
+        s_n_checks <= s_n_checks + 4 when C_CS_REF else s_n_checks + 3;
         wait until rising_edge(clk_i);
       end loop;
     else

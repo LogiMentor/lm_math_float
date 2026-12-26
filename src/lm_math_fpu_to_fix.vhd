@@ -67,6 +67,7 @@
 -- Date  Version  Author      Description
 -- 2026  1.0.0    Logimentor  Initial public release.
 -- 2026  1.1.0    Logimentor  Latency documentation in the header.
+-- 2026  2.0.0    Logimentor  Width limits checked at elaboration.
 --=============================================================================
 
 library ieee;
@@ -75,6 +76,7 @@ use ieee.numeric_std.all;
 
 library lm_math_float_lib;
 use lm_math_float_lib.lm_math_float_pkg.all;
+use lm_math_float_lib.lm_math_float_internal_pkg.all;
 
 entity lm_math_fpu_to_fix is
   generic(
@@ -99,6 +101,12 @@ entity lm_math_fpu_to_fix is
 end lm_math_fpu_to_fix;
 
 architecture a_rtl of lm_math_fpu_to_fix is
+
+  --  elaboration checks of the generics, first so that they come before
+  --  any expression a bad value would break
+  constant C_GENERICS_OK : boolean :=
+    f_check_float_format("lm_math_fpu_to_fix", "g_din_exp", g_din_exp,
+                         "g_din_mant", g_din_mant);
 
   -- supported configurations (covered by the three generate branches below):
   --   * g_din_mant >= g_fix_bpoint + 3        -> gen_large_mantissa

@@ -106,7 +106,7 @@ entity tb_lm_math_fpu_sum is
     g_clk_period : time    := 10 ns;
     g_data_exp   : natural := 8;
     g_data_mant  : natural := 23;
-    g_round_mode : integer := C_LM_ROUND_NEAREST
+    g_round_mode : integer := C_LM_FLOAT_ROUND_AWAY
   );
 end tb_lm_math_fpu_sum;
 

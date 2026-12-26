@@ -61,6 +61,7 @@
 -- Date  Version  Author      Description
 -- 2026  1.0.0    Logimentor  Initial public release.
 -- 2026  1.1.0    Logimentor  Latency documentation in the header.
+-- 2026  2.0.0    Logimentor  Width limits checked at elaboration.
 --=============================================================================
 
 library ieee;
@@ -94,6 +95,12 @@ entity lm_math_fix_to_fpu is
 end lm_math_fix_to_fpu;
 
 architecture a_rtl of lm_math_fix_to_fpu is
+
+  --  elaboration checks of the generics, first so that they come before
+  --  any expression a bad value would break
+  constant C_GENERICS_OK : boolean :=
+    f_check_float_format("lm_math_fix_to_fpu", "g_dout_exp", g_dout_exp,
+                         "g_dout_mant", g_dout_mant);
 
   constant C_BIAS      : natural := 2**(g_dout_exp - 1) - 1;
   constant C_MAX_CAR   : natural := 2**g_dout_exp - 2;

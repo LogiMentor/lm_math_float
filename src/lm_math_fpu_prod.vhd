@@ -94,6 +94,10 @@
 -- Date  Version  Author      Description
 -- 2026  1.0.0    Logimentor  Initial public release.
 -- 2026  1.1.0    Logimentor  Largest binade and flush-to-zero fixes.
+-- 2026  2.0.0    Logimentor  C_LM_FLOAT_* rounding modes, no default
+--                            for g_round_mode, ROUND_EVEN rejected until
+--                            the core computes the sticky bit; width
+--                            limits checked at elaboration.
 --=============================================================================
 
 library ieee;
@@ -110,8 +114,8 @@ entity lm_math_fpu_prod is
     g_data_exp      : natural   := 8;
     --* mantissa width
     g_data_mant     : natural   := 23;
-    --* rounding mode
-    g_round_mode    : integer   := C_LM_ROUND_NEAREST;
+    --* rounding mode, one of the C_LM_FLOAT_* constants (no default)
+    g_round_mode    : integer;
     --* Pipeline stages of the integer multiplier. Must be >= 2: the
     --  s_car_sum_dly shift register is sized for g_pipe_stages stages
     --  of (g_data_exp + 1) bits, and the downstream alignment math
@@ -131,6 +135,13 @@ entity lm_math_fpu_prod is
 end lm_math_fpu_prod;
 
 architecture a_rtl of lm_math_fpu_prod is
+
+  --  elaboration checks of the generics, first so that they come before
+  --  any expression a bad value would break
+  constant C_GENERICS_OK : boolean :=
+    f_check_float_format("lm_math_fpu_prod", "g_data_exp", g_data_exp,
+                         "g_data_mant", g_data_mant)
+    and f_check_round_mode("lm_math_fpu_prod", g_round_mode, false);
 
   constant C_BIAS        : natural := 2**(g_data_exp - 1) - 1;
   constant C_DELTA_WIDTH : integer := f_max(f_ceil_log2(g_data_mant) + 1,
@@ -449,6 +460,7 @@ begin
       clk_i      => clk_i,
       sign_i     => s_sign_d,
       mantissa_i => std_logic_vector(s_mant_d),
+      sticky_i   => '0',
       car_i      => std_logic_vector(s_car_d(s_car_d'left - 1 downto 0)),
       dout_o     => dout_o
     );

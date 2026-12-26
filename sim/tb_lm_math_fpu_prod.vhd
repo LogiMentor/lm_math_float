@@ -86,7 +86,7 @@ entity tb_lm_math_fpu_prod is
     g_clk_period    : time      := 10 ns;
     g_data_exp      : natural   := 8;
     g_data_mant     : natural   := 23;
-    g_round_mode    : integer   := C_LM_ROUND_NEAREST;
+    g_round_mode    : integer   := C_LM_FLOAT_ROUND_AWAY;
     g_pipe_stages   : natural   := 2
   );
 end tb_lm_math_fpu_prod;
@@ -177,7 +177,7 @@ architecture tb of tb_lm_math_fpu_prod is
   --  are not width-generic. The boundary phase is verified in
   --  simulation for every g_data_exp from 3 to 30 (double precision
   --  is 11), with g_data_mant >= 2 (sampled from 2 to 52) and
-  --  g_round_mode = C_LM_ROUND_NEAREST (the bench default):
+  --  g_round_mode = C_LM_FLOAT_ROUND_AWAY (the bench default):
   --  - At g_data_exp = 2, C_BIAS - C_K_HI = 0, so vectors 9..11 get a
   --    zero operand (their error_o checks fail) and vector 13 a
   --    subnormal one.
@@ -188,7 +188,7 @@ architecture tb of tb_lm_math_fpu_prod is
   --    g_data_mant = 1 its product, 1.5 * 2^C_BIAS, is exact (and the
   --    DUT itself fails a bound check in simulation).
   --  - Vector 5 also assumes round to nearest: under
-  --    C_LM_ROUND_NEGINF or C_LM_ROUND_ZERO it stays finite.
+  --    C_LM_FLOAT_FLOOR or C_LM_FLOAT_TRUNC_ZERO it stays finite.
   --  The single-precision bit patterns are given next to each vector.
   subtype t_mant is unsigned(g_data_mant - 1 downto 0);
   constant C_M_ZERO    : t_mant := (others => '0');

@@ -60,6 +60,10 @@
 -- Date  Version  Author      Description
 -- 2026  1.0.0    Logimentor  Initial public release.
 -- 2026  1.1.0    Logimentor  Latency documentation in the header.
+-- 2026  2.0.0    Logimentor  C_LM_FLOAT_* rounding modes, no default
+--                            for g_round_mode, ROUND_EVEN rejected until
+--                            the core computes the sticky bit; width
+--                            limits checked at elaboration.
 --=============================================================================
 
 library ieee;
@@ -68,6 +72,7 @@ use ieee.numeric_std.all;
 
 library lm_math_float_lib;
 use lm_math_float_lib.lm_math_float_pkg.all;
+use lm_math_float_lib.lm_math_float_internal_pkg.all;
 
 entity lm_math_fpu_div2 is
   generic(
@@ -75,8 +80,9 @@ entity lm_math_fpu_div2 is
     g_data_exp   : natural := 8;
     --* mantissa width of input
     g_data_mant  : natural := 23;
-    --* rounding mode (kept for API symmetry; current implementation truncates)
-    g_round_mode : integer := C_LM_ROUND_NEAREST
+    --* rounding mode, one of the C_LM_FLOAT_* constants (no default);
+    --  validated but not used yet: the current implementation truncates
+    g_round_mode : integer
   );
   port(
     clk_i      : in  std_logic;
@@ -88,6 +94,13 @@ entity lm_math_fpu_div2 is
 end lm_math_fpu_div2;
 
 architecture a_rtl of lm_math_fpu_div2 is
+
+  --  elaboration checks of the generics, first so that they come before
+  --  any expression a bad value would break
+  constant C_GENERICS_OK : boolean :=
+    f_check_float_format("lm_math_fpu_div2", "g_data_exp", g_data_exp,
+                         "g_data_mant", g_data_mant)
+    and f_check_round_mode("lm_math_fpu_div2", g_round_mode, false);
 
   -- output appears 2 cycles after dv_i, so the dv shift register only needs
   -- 2 stages and the sign one stage of alignment.

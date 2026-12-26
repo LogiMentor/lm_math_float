@@ -108,6 +108,10 @@
 -- Date  Version  Author      Description
 -- 2026  1.0.0    Logimentor  Initial public release.
 -- 2026  1.1.0    Logimentor  Latency documentation in the header.
+-- 2026  2.0.0    Logimentor  C_LM_FLOAT_* rounding modes, no default
+--                            for g_round_mode, ROUND_EVEN rejected until
+--                            the core computes the sticky bit; width
+--                            limits checked at elaboration.
 --=============================================================================
 
 library ieee;
@@ -116,6 +120,7 @@ use ieee.numeric_std.all;
 
 library lm_math_float_lib;
 use lm_math_float_lib.lm_math_float_pkg.all;
+use lm_math_float_lib.lm_math_float_internal_pkg.all;
 
 entity lm_math_fpu_mult_cmplx is
   generic(
@@ -123,8 +128,8 @@ entity lm_math_fpu_mult_cmplx is
     g_data_exp     : natural   := 8;
     --* mantissa width
     g_data_mant    : natural   := 23;
-    --* rounding mode
-    g_round_mode   : integer   := C_LM_ROUND_NEAREST;
+    --* rounding mode, one of the C_LM_FLOAT_* constants (no default)
+    g_round_mode   : integer;
     --* architecture: '1' = 4 multipliers, '0' = 3 multipliers
     g_architecture : std_logic := '1';
     --* pipeline stages of the integer multiplier
@@ -145,6 +150,13 @@ entity lm_math_fpu_mult_cmplx is
 end lm_math_fpu_mult_cmplx;
 
 architecture a_rtl of lm_math_fpu_mult_cmplx is
+
+  --  elaboration checks of the generics, first so that they come before
+  --  any expression a bad value would break
+  constant C_GENERICS_OK : boolean :=
+    f_check_float_format("lm_math_fpu_mult_cmplx", "g_data_exp", g_data_exp,
+                         "g_data_mant", g_data_mant)
+    and f_check_round_mode("lm_math_fpu_mult_cmplx", g_round_mode, false);
 
   constant C_OP_W : natural := g_data_exp + g_data_mant + 1;
 

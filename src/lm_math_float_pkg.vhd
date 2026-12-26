@@ -9,7 +9,9 @@
 -------------------------------------------------------------------------------
 -- Description : Public package of the floating point arithmetic library.
 --               Provides:
---                 * rounding mode constants
+--                 * rounding mode constants (C_LM_FLOAT_*) and their
+--                   validation (f_lm_float_valid_round_mode,
+--                   f_lm_float_round_mode_values)
 --                 * f_lm_*_latency (per-core latency as a function of the
 --                   core generics, for integrators)
 --
@@ -23,25 +25,45 @@
 -- Date  Version  Author      Description
 -- 2026  1.0.0    Logimentor  Initial public release.
 -- 2026  1.1.0    Logimentor  Per-core latency functions.
+-- 2026  2.0.0    Logimentor  Rounding mode constants C_LM_FLOAT_* with
+--                            new values (the 1.x names are removed) and
+--                            their validation functions.
 --=============================================================================
 
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
+library lm_math_float_lib;
+use lm_math_float_lib.lm_math_float_internal_pkg.all;
+
 package lm_math_float_pkg is
 
   -----------------------------------------------------------------------------
-  -- Rounding mode constants
+  -- Rounding mode constants (g_round_mode)
+  --   g_round_mode has no default: every instance selects one of these.
+  --   The values are the lm_math_fi values of the same modes plus 100, so
+  --   a 1.x literal (1 to 4) or an lm_math_fi constant fails validation.
   -----------------------------------------------------------------------------
-  --* Default: round to nearest (ties up)
-  constant C_LM_ROUND_NEAREST : integer := 1;
-  --* Round toward +infinity
-  constant C_LM_ROUND_INF     : integer := 2;
-  --* Round toward -infinity
-  constant C_LM_ROUND_NEGINF  : integer := 3;
-  --* Round toward zero (simple truncation)
-  constant C_LM_ROUND_ZERO    : integer := 4;
+  --* Round to nearest, ties to even (101)
+  constant C_LM_FLOAT_ROUND_EVEN  : integer := C_ROUND_EVEN_VALUE;
+  --* Round to nearest, ties away from zero (108); 1.x C_LM_ROUND_NEAREST
+  constant C_LM_FLOAT_ROUND_AWAY  : integer := C_ROUND_AWAY_VALUE;
+  --* Round toward +infinity (102); 1.x C_LM_ROUND_INF
+  constant C_LM_FLOAT_CEIL        : integer := C_ROUND_CEIL_VALUE;
+  --* Round toward -infinity (104); 1.x C_LM_ROUND_NEGINF
+  constant C_LM_FLOAT_FLOOR       : integer := C_ROUND_FLOOR_VALUE;
+  --* Round toward zero, truncation (103); 1.x C_LM_ROUND_ZERO
+  constant C_LM_FLOAT_TRUNC_ZERO  : integer := C_ROUND_TRUNC_ZERO_VALUE;
+
+  --* True when mode_i is one of the five C_LM_FLOAT_* rounding modes
+  function f_lm_float_valid_round_mode(mode_i : integer) return boolean;
+
+  --* The five rounding mode constants with their values, as a string for
+  --  messages: "C_LM_FLOAT_ROUND_EVEN (101), C_LM_FLOAT_ROUND_AWAY (108),
+  --  C_LM_FLOAT_CEIL (102), C_LM_FLOAT_FLOOR (104) or
+  --  C_LM_FLOAT_TRUNC_ZERO (103)"
+  function f_lm_float_round_mode_values return string;
 
   -----------------------------------------------------------------------------
   -- Core latencies
@@ -94,10 +116,20 @@ package lm_math_float_pkg is
 end package lm_math_float_pkg;
 
 
-library lm_math_float_lib;
-use lm_math_float_lib.lm_math_float_internal_pkg.all;
-
 package body lm_math_float_pkg is
+
+  -----------------------------------------------------------------------------
+  -- Rounding mode validation
+  -----------------------------------------------------------------------------
+  function f_lm_float_valid_round_mode(mode_i : integer) return boolean is
+  begin
+    return f_valid_round_mode(mode_i);
+  end function;
+
+  function f_lm_float_round_mode_values return string is
+  begin
+    return f_round_mode_values;
+  end function;
 
   -----------------------------------------------------------------------------
   -- Core latencies

@@ -83,10 +83,10 @@ begin
       end if;
     end procedure;
   begin
-    check_int("C_LM_ROUND_NEAREST", C_LM_ROUND_NEAREST, 1);
-    check_int("C_LM_ROUND_INF", C_LM_ROUND_INF, 2);
-    check_int("C_LM_ROUND_NEGINF", C_LM_ROUND_NEGINF, 3);
-    check_int("C_LM_ROUND_ZERO", C_LM_ROUND_ZERO, 4);
+    check_int("C_LM_FLOAT_ROUND_AWAY", C_LM_FLOAT_ROUND_AWAY, 108);
+    check_int("C_LM_FLOAT_CEIL", C_LM_FLOAT_CEIL, 102);
+    check_int("C_LM_FLOAT_FLOOR", C_LM_FLOAT_FLOOR, 104);
+    check_int("C_LM_FLOAT_TRUNC_ZERO", C_LM_FLOAT_TRUNC_ZERO, 103);
 
     check_int("f_ceil_log2(1)", f_ceil_log2(1), 1);
     check_int("f_ceil_log2(2)", f_ceil_log2(2), 1);

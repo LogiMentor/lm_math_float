@@ -4,10 +4,10 @@
 -- Testbench  : tb_lm_math_fpu_rounding
 -- Description: Self-checking testbench for lm_math_fpu_rounding. Four DUT
 --              instances are exercised in parallel, one per rounding mode:
---                * uut_zero    (C_LM_ROUND_ZERO,    truncate)
---                * uut_nearest (C_LM_ROUND_NEAREST, round half up)
---                * uut_inf     (C_LM_ROUND_INF,     toward +inf)
---                * uut_neginf  (C_LM_ROUND_NEGINF,  toward -inf)
+--                * uut_zero    (C_LM_FLOAT_TRUNC_ZERO,    truncate)
+--                * uut_nearest (C_LM_FLOAT_ROUND_AWAY, round half up)
+--                * uut_inf     (C_LM_FLOAT_CEIL,     toward +inf)
+--                * uut_neginf  (C_LM_FLOAT_FLOOR,  toward -inf)
 --              All four receive the same (sign, car, mantissa+2-guard-bit)
 --              input on every cycle. For each test pattern the TB checks
 --              every DUT's dout_o against the per-mode expected output
@@ -116,13 +116,14 @@ begin
     generic map(
       g_din_exp    => g_din_exp,
       g_din_mant   => g_din_mant,
-      g_round_mode => C_LM_ROUND_ZERO
+      g_round_mode => C_LM_FLOAT_TRUNC_ZERO
     )
     port map(
       clk_i      => clk_i,
       sign_i     => sign_i,
       car_i      => car_i,
       mantissa_i => mantissa_i,
+      sticky_i   => '0',
       dout_o     => out_zero
     );
 
@@ -130,13 +131,14 @@ begin
     generic map(
       g_din_exp    => g_din_exp,
       g_din_mant   => g_din_mant,
-      g_round_mode => C_LM_ROUND_NEAREST
+      g_round_mode => C_LM_FLOAT_ROUND_AWAY
     )
     port map(
       clk_i      => clk_i,
       sign_i     => sign_i,
       car_i      => car_i,
       mantissa_i => mantissa_i,
+      sticky_i   => '0',
       dout_o     => out_nearest
     );
 
@@ -144,13 +146,14 @@ begin
     generic map(
       g_din_exp    => g_din_exp,
       g_din_mant   => g_din_mant,
-      g_round_mode => C_LM_ROUND_INF
+      g_round_mode => C_LM_FLOAT_CEIL
     )
     port map(
       clk_i      => clk_i,
       sign_i     => sign_i,
       car_i      => car_i,
       mantissa_i => mantissa_i,
+      sticky_i   => '0',
       dout_o     => out_inf
     );
 
@@ -158,13 +161,14 @@ begin
     generic map(
       g_din_exp    => g_din_exp,
       g_din_mant   => g_din_mant,
-      g_round_mode => C_LM_ROUND_NEGINF
+      g_round_mode => C_LM_FLOAT_FLOOR
     )
     port map(
       clk_i      => clk_i,
       sign_i     => sign_i,
       car_i      => car_i,
       mantissa_i => mantissa_i,
+      sticky_i   => '0',
       dout_o     => out_neginf
     );
 

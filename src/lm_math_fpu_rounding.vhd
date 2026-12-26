@@ -7,12 +7,31 @@
 -- Company     : Logimentor
 -- Author      : Logimentor
 -------------------------------------------------------------------------------
--- Description : FPU rounding block. Four modes are supported, selected by
---               the g_round_mode generic:
---                 C_LM_ROUND_NEAREST  round to nearest, ties up
---                 C_LM_ROUND_INF      round toward positive infinity
---                 C_LM_ROUND_NEGINF   round toward negative infinity
---                 C_LM_ROUND_ZERO     truncate (round toward zero)
+-- Description : FPU rounding block. Five modes are supported, selected by
+--               the g_round_mode generic (no default):
+--                 C_LM_FLOAT_ROUND_EVEN  round to nearest, ties to even
+--                 C_LM_FLOAT_ROUND_AWAY  round to nearest, ties away
+--                                        from zero
+--                 C_LM_FLOAT_CEIL        round toward positive infinity
+--                 C_LM_FLOAT_FLOOR       round toward negative infinity
+--                 C_LM_FLOAT_TRUNC_ZERO  truncate (round toward zero)
+--               Any other value stops elaboration (severity failure).
+--               The decision is f_round_up of lm_math_float_internal_pkg,
+--               the single rounding rule of the library.
+--
+--   Input contract:
+--     sign_i, car_i (biased exponent, 0 for a subnormal) and mantissa_i
+--     (fraction & G & R) describe the value before rounding; sticky_i is
+--     the OR of every dropped bit below R (tie it to '0' for the 1.x
+--     results). car_i is at most 2**g_din_exp - 2: an infinity comes with
+--     car_i all ones, a zero fraction and G = R = S = '0', which rounds
+--     to itself; car_i all ones with a round-up is out of contract. A
+--     round-up out of the largest finite value gives infinity in every
+--     mode that rounds the magnitude up. A producer that overflows before
+--     rounding and must give the largest finite value in the modes that
+--     do not round toward the overflow can feed car_i = 2**g_din_exp - 2,
+--     an all-ones fraction and G = R = S = '1': the result is infinity
+--     exactly in the modes that round the magnitude up.
 --               Latency: f_lm_fpu_rounding_latency in lm_math_float_pkg;
 --               see the latency convention in README.md ("Modules").
 --               It equals the register count from the inputs to dout_o
@@ -34,6 +53,8 @@
 --     shift register absorbs that warm-up window. Modules with
 --     FSM state (lm_math_fpu_sqrt) or reset-clearable error
 --     pipelines (lm_math_fpu_div) do expose rst_n_i.
+--     The producers above tie sticky_i to '0' and reject
+--     C_LM_FLOAT_ROUND_EVEN until they compute the sticky bit.
 --
 -------------------------------------------------------------------------------
 -------------------------------------------------------------------------------
@@ -42,7 +63,10 @@
 -- 2026  1.0.0    Logimentor  Initial public release.
 -- 2026  1.1.0    Logimentor  Latency documentation in the header.
 -- 2026  2.0.0    Logimentor  A subnormal that rounds up to the smallest
---                            normal keeps its fraction bits.
+--                            normal keeps its fraction bits. Five
+--                            rounding modes with ROUND_EVEN, sticky_i,
+--                            no default for g_round_mode, unsupported
+--                            modes and widths stop elaboration.
 --=============================================================================
 
 library ieee;
@@ -51,48 +75,39 @@ use ieee.numeric_std.all;
 
 library lm_math_float_lib;
 use lm_math_float_lib.lm_math_float_pkg.all;
+use lm_math_float_lib.lm_math_float_internal_pkg.all;
 
 entity lm_math_fpu_rounding is
   generic(
-    --* exponent width
+    --* exponent width (3 to 30)
     g_din_exp    : natural := 8;
-    --* mantissa width
+    --* mantissa width (at least 2)
     g_din_mant   : natural := 23;
-    --* rounding mode (see C_LM_ROUND_* constants)
-    g_round_mode : integer := C_LM_ROUND_NEAREST
+    --* rounding mode, one of the C_LM_FLOAT_* constants (no default)
+    g_round_mode : integer
   );
   port(
     clk_i      : in  std_logic;
     sign_i     : in  std_logic;
     car_i      : in  std_logic_vector(g_din_exp - 1 downto 0);
+    --* fraction & G & R
     mantissa_i : in  std_logic_vector((2 + g_din_mant) - 1 downto 0);
+    --* OR of every dropped bit below R
+    sticky_i   : in  std_logic;
     dout_o     : out std_logic_vector((1 + g_din_exp + g_din_mant) - 1 downto 0)
   );
 end lm_math_fpu_rounding;
 
 architecture a_rtl of lm_math_fpu_rounding is
 
-  type t_rounding_mode is (round_near_s, round_tr_s, round_pinf_s, round_ninf_s);
+  --  elaboration checks of the generics, first so that they come before
+  --  any expression a bad value would break
+  constant C_GENERICS_OK : boolean :=
+    f_check_float_format("lm_math_fpu_rounding", "g_din_exp", g_din_exp,
+                         "g_din_mant", g_din_mant)
+    and f_check_round_mode("lm_math_fpu_rounding", g_round_mode, true);
 
   constant C_MAX_CAR : natural := 2**g_din_exp - 2;  -- max representable exponent
-
-  -- compile-time decode of the mode generic
-  function f_mode_state(m : integer) return t_rounding_mode is
-  begin
-    case m is
-      when C_LM_ROUND_NEAREST => return round_near_s;
-      when C_LM_ROUND_INF     => return round_pinf_s;
-      when C_LM_ROUND_NEGINF  => return round_ninf_s;
-      when C_LM_ROUND_ZERO    => return round_tr_s;
-      when others =>
-        assert false
-          report "lm_math_fpu_rounding: unsupported g_round_mode value, using NEAREST"
-          severity warning;
-        return round_near_s;
-    end case;
-  end function;
-
-  constant C_STATE : t_rounding_mode := f_mode_state(g_round_mode);
 
   signal s_number_in : unsigned((4 + g_din_mant) - 1 downto 0);
   signal s_number    : unsigned((2 + g_din_mant) - 1 downto 0);
@@ -107,37 +122,17 @@ begin
   s_number_in <= '0' & '1' & unsigned(mantissa_i) when unsigned(car_i) > 0
                  else '0' & '0' & unsigned(mantissa_i);
 
-  -- rounding step
+  -- rounding step: bit 2 of s_number_in is the least significant kept bit
+  -- (L), bit 1 the guard bit (G) and bit 0 the round bit (R)
   proc_rounding : process(clk_i)
   begin
     if rising_edge(clk_i) then
-      case C_STATE is
-
-        when round_tr_s =>
-          s_number <= s_number_in(s_number_in'left downto 2);
-
-        when round_near_s =>
-          if s_number_in(1) = '0' then
-            s_number <= s_number_in(s_number_in'left downto 2);
-          else
-            s_number <= s_number_in(s_number_in'left downto 2) + 1;
-          end if;
-
-        when round_pinf_s =>
-          if s_number_in(1 downto 0) > 0 and sign_i = '0' then
-            s_number <= s_number_in(s_number_in'left downto 2) + 1;
-          else
-            s_number <= s_number_in(s_number_in'left downto 2);
-          end if;
-
-        when round_ninf_s =>
-          if s_number_in(1 downto 0) > 0 and sign_i = '1' then
-            s_number <= s_number_in(s_number_in'left downto 2) + 1;
-          else
-            s_number <= s_number_in(s_number_in'left downto 2);
-          end if;
-
-      end case;
+      if f_round_up(g_round_mode, sign_i, s_number_in(2), s_number_in(1),
+                    s_number_in(0), sticky_i) = '1' then
+        s_number <= s_number_in(s_number_in'left downto 2) + 1;
+      else
+        s_number <= s_number_in(s_number_in'left downto 2);
+      end if;
     end if;
   end process proc_rounding;
 

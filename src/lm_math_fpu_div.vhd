@@ -74,7 +74,8 @@
 -- 2026  2.0.0    Logimentor  Correct result exponent with a single-stage
 --                            integer divider. Exponent difference without
 --                            wrap-around; a zero dividend gives a signed
---                            zero.
+--                            zero. Leading-zero count wide enough for
+--                            g_data_mant > 2**g_data_exp.
 --=============================================================================
 
 library ieee;
@@ -131,8 +132,18 @@ architecture a_rtl of lm_math_fpu_div is
 
   constant C_PRE_FINAL_BIAS : natural := f_pre_final_bias;
 
+  -- Width of the leading-zero count of a significand (s_delta_*). The
+  -- count of the (g_data_mant + 1)-bit significand goes up to
+  -- g_data_mant - 1 for a nonzero subnormal and g_data_mant + 1 for zero,
+  -- so it needs f_ceil_log2(g_data_mant + 2) bits; g_data_exp bits are
+  -- kept as the minimum, so the width only grows when
+  -- g_data_mant + 1 > 2**g_data_exp - 1. The effective exponents
+  -- (s_car_num, s_car_den) and the result exponent (s_car_res) are sized
+  -- from it.
+  constant C_DELTA_W : natural := f_max(g_data_exp, f_ceil_log2(g_data_mant + 2));
+
   type t_scar      is array (0 to C_LATENCY + 3) of signed(g_data_exp downto 0);
-  type t_scar_long is array (0 to C_LATENCY + 3) of signed(g_data_exp + 2 downto 0);
+  type t_scar_long is array (0 to C_LATENCY + 3) of signed(C_DELTA_W + 2 downto 0);
   type t_error     is array (0 to C_LATENCY + 15) of std_logic_vector(5 downto 0);
 
   signal s_error           : t_error;
@@ -144,15 +155,15 @@ architecture a_rtl of lm_math_fpu_div is
   signal s_mant_a          : unsigned(g_data_mant - 1 downto 0);
   signal s_car_b           : t_scar;
   signal s_mant_b          : unsigned(g_data_mant - 1 downto 0);
-  signal s_car_num         : signed(g_data_exp downto 0);
-  signal s_car_den         : signed(g_data_exp downto 0);
+  signal s_car_num         : signed(C_DELTA_W downto 0);
+  signal s_car_den         : signed(C_DELTA_W downto 0);
   signal s_car_res         : t_scar_long;
   signal s_car             : unsigned(g_data_exp - 1 downto 0);
   signal s_mant            : std_logic_vector(g_data_mant + 1 downto 0);
-  signal s_delta_num       : unsigned(g_data_exp - 1 downto 0);
-  signal s_delta_den       : unsigned(g_data_exp - 1 downto 0);
-  signal s_delta_num_d     : unsigned(g_data_exp - 1 downto 0);
-  signal s_delta_den_d     : unsigned(g_data_exp - 1 downto 0);
+  signal s_delta_num       : unsigned(C_DELTA_W - 1 downto 0);
+  signal s_delta_den       : unsigned(C_DELTA_W - 1 downto 0);
+  signal s_delta_num_d     : unsigned(C_DELTA_W - 1 downto 0);
+  signal s_delta_den_d     : unsigned(C_DELTA_W - 1 downto 0);
   signal s_numer           : unsigned(g_data_mant downto 0);
   signal s_denom           : unsigned(g_data_mant downto 0);
   signal s_numer_d         : unsigned(g_data_mant downto 0);
@@ -237,12 +248,12 @@ begin
     if rising_edge(clk_i) then
       s_delta_num_d <= s_delta_num;
       s_delta_den_d <= s_delta_den;
-      s_car_num <= s_car_a(1)
+      s_car_num <= resize(s_car_a(1), s_car_num'length)
                    - signed(std_logic_vector('0' & s_delta_num));
-      s_car_den <= s_car_b(1)
+      s_car_den <= resize(s_car_b(1), s_car_den'length)
                    - signed(std_logic_vector('0' & s_delta_den));
-      -- widen before subtracting: the difference of two (g_data_exp + 1)-bit
-      -- values needs g_data_exp + 2 bits, and wrapped for a huge dividend
+      -- widen before subtracting: the difference of two (C_DELTA_W + 1)-bit
+      -- values needs C_DELTA_W + 2 bits, and wrapped for a huge dividend
       -- over a subnormal divisor or a subnormal (or zero) dividend over a
       -- huge divisor
       s_car_res(0) <= resize(s_car_num, s_car_res(0)'length)

@@ -103,8 +103,45 @@ synthesized netlists unchanged. The fix under Fixed changes results.
   longer sets it (`41` becomes `01`). Latency and ports are unchanged.
   Resolves "lm_math_fpu_div: wrong results for subnormal divisors (0 / tiny
   gives nonzero, huge / smallest subnormal gives zero)".
-  `tb_lm_math_fpu_div` has a new range phase; the suite is now 17
-  testbenches, run as 24 simulations, with 1259 checks.
+  `tb_lm_math_fpu_div` has a new range phase.
+- `lm_math_fpu_div` and `lm_math_fpu_sum` at formats with a wide mantissa
+  and a narrow exponent: the leading-zero count of a significand was kept in
+  `g_data_exp` bits and truncated.
+  - `lm_math_fpu_div`, when `g_data_mant > 2**g_data_exp` (for example 3/9,
+    4/17, 5/33): a subnormal operand with a large leading-zero count was not
+    normalized and the result exponent was wrong, with `error_o` all-zero or
+    a wrong over-range flag. At 3/9, `0001 / 0100` gave `0404` instead of
+    `0008`, `0001 / 0002` gave `0E04` with bit 6 instead of `0400`, and
+    `0C00 / 0001` gave `0000` instead of the flagged infinity `0E00`.
+  - `lm_math_fpu_sum`, when `g_data_mant + 1 >= 2**g_data_exp` (for example
+    3/7, 4/15, 5/31): a cancellation into the subnormal range came out as a
+    normal number near the operands. At 3/7, `0FF + 500` gave `501` (about
+    -0.5) instead of `401` (-2^-9). `lm_math_fpu_mult_cmplx` was affected
+    through its sum instances.
+
+  The count is now `f_max(g_data_exp, f_ceil_log2(...))` bits wide, sized
+  for the largest count of the core's significand (zero included), and the
+  values derived from it are sized to match. Where that already fitted in
+  `g_data_exp` bits, including all the usual formats (8/23, 11/52, 5/10,
+  8/7, 15/112), the logic is unchanged. Where only the count of a zero
+  significand or a zero sum did not fit, results are unchanged except on
+  special inputs, whose quotient and `error_o` bit 6 are documented as
+  computed from the raw fields: in `lm_math_fpu_div` at
+  `g_data_mant = 2**g_data_exp - 1` or `2**g_data_exp` (for example 3/7 and
+  4/15) a finite division by zero keeps bit 5 set; bit 6 can additionally
+  be set, depending on the raw exponent calculation, and the raw quotient
+  can change with unchanged flags (at 3/7, `080 / 000` goes from `20` to
+  `60`, and `001 / 000` stays `20` with the quotient `010` becoming
+  `300`). In `lm_math_fpu_sum` at the affected formats
+  the raw `dout` of an infinity against a finite operand with nearly the
+  same raw fields changes too: at 3/7, `37F + 780` (largest finite + -inf)
+  gave `780`, which is -inf only by chance, and now gives `420`, with
+  `error_o = 8` both times. `dout` is a raw-field value whenever `error_o`
+  is nonzero and must not be used then. Latency and ports are unchanged. Resolves "lm_math_fpu_div:
+  subnormal operands are wrong when g_data_mant > 2**g_data_exp".
+  `tb_lm_math_fpu_div` and `tb_lm_math_fpu_sum` have a new leading-zero
+  phase, and the regression runs them at 3/9 and 3/7; the suite is now 17
+  testbenches, run as 26 simulations, with 1445 checks.
 
 ## [1.1.0] - 2026-12-19
 

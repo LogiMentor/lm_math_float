@@ -40,8 +40,30 @@
 --                    subnormal),
 --                  all compared against ieee.float_pkg (+-1 ULP) with
 --                  error_o asserted to be "0000";
+--                * 8 leading-zero vectors (phase L), built from raw
+--                  fields at any format: for four binades e (1, 2,
+--                  the bias and 2**g_data_exp - 4), the largest value
+--                  of binade e and the smallest value of binade
+--                  e + 1 with opposite effective signs, so that one
+--                  DUT cancels to minus or plus one ULP of binade e
+--                  (a subnormal when e <= g_data_mant). The sum before
+--                  normalization then has g_data_mant + 2 leading
+--                  zeros. The cancelling DUT (add for even vectors,
+--                  sub for odd ones) is compared bit-exact; the other
+--                  DUT adds the magnitudes and is compared against
+--                  ieee.float_pkg (+-1 ULP); error_o = "0000" on both.
+--                  The result is exact, so the same in every rounding
+--                  mode. The phase runs when g_data_exp >= 3 and
+--                  g_data_mant >= 2;
 --                * dv_pre_o leads dv_o by exactly one clock (one-shot
 --                  invariant check throughout simulation).
+--              The normal and denormal phases use real-valued stimuli
+--              chosen for single precision and run only at
+--              g_data_exp = 8, g_data_mant = 23; the special phase and
+--              phase L run at any format. The regression also runs the
+--              bench at 3/7, where the leading-zero count of phase L
+--              (g_data_mant + 1 after the minus one) is
+--              2**g_data_exp.
 --
 --              error_o layout (per lm_math_fpu_sum):
 --                bit 0: A is NaN (car=all-ones, mant /= 0)
@@ -75,6 +97,13 @@ architecture tb of tb_lm_math_fpu_sum is
   constant C_N_NORM  : natural := 18;
   constant C_N_SPEC  : natural := 10;
   constant C_N_DENO  : natural := 7;
+  constant C_N_LZ    : natural := 8;
+  --* the real-valued normal and denormal phases run only at 8/23
+  constant C_SP      : boolean := (g_data_exp = 8) and (g_data_mant = 23);
+  --* phase L needs four distinct binades below the largest finite one
+  constant C_LZ_PHASE : boolean := (g_data_exp >= 3) and (g_data_mant >= 2);
+  constant C_BIAS    : natural := 2**(g_data_exp - 1) - 1;
+  constant C_MAXC    : natural := 2**g_data_exp - 2;
 
   --* Normal-phase operands.
   --    vec 16: exact cancellation on the add DUT (1.0 + -1.0 = +0).
@@ -146,6 +175,64 @@ architecture tb of tb_lm_math_fpu_sum is
     v(C_W - 1)                         := sign;
     v(C_W - 2 downto g_data_mant)      := (others => '1');
     v(g_data_mant - 1)                 := '1';
+    return v;
+  end function;
+
+  --* Phase L: binade of vector pair k (vectors 2k and 2k + 1)
+  function f_lz_binade(k : natural) return natural is
+  begin
+    case k is
+      when 0      => return 1;
+      when 1      => return 2;
+      when 2      => return C_BIAS;
+      when others => return C_MAXC - 2;
+    end case;
+  end function;
+
+  --* Phase L: a value from its sign and biased exponent, with the
+  --  fraction all ones (largest of the binade) or zero (smallest)
+  function f_lz_fld(sign : std_logic; car : natural; all_ones : boolean)
+    return std_logic_vector is
+    variable v : std_logic_vector(C_W - 1 downto 0);
+  begin
+    v := sign & std_logic_vector(to_unsigned(car, g_data_exp))
+              & std_logic_vector(to_unsigned(0, g_data_mant));
+    if all_ones then
+      v(g_data_mant - 1 downto 0) := (others => '1');
+    end if;
+    return v;
+  end function;
+
+  --* Phase L operands: sel = 0 gives A, sel = 1 gives B. Even vectors:
+  --  A = +largest(e), B = -smallest(e + 1), the add DUT cancels to
+  --  -ulp(e). Odd vectors: A = -largest(e), B = -smallest(e + 1), the
+  --  sub DUT cancels to +ulp(e).
+  function f_lz_op(i : natural; sel : natural) return std_logic_vector is
+    constant C_E : natural := f_lz_binade(i / 2);
+  begin
+    if sel = 0 then
+      if i mod 2 = 0 then
+        return f_lz_fld('0', C_E, true);
+      end if;
+      return f_lz_fld('1', C_E, true);
+    end if;
+    return f_lz_fld('1', C_E + 1, false);
+  end function;
+
+  --* Phase L: exact result of the cancelling DUT, one ULP of binade e
+  --  (2**(e - bias - g_data_mant)), negative for even vectors
+  function f_lz_exact(i : natural) return std_logic_vector is
+    constant C_E : natural := f_lz_binade(i / 2);
+    variable v : std_logic_vector(C_W - 1 downto 0) := (others => '0');
+  begin
+    if i mod 2 = 0 then
+      v(C_W - 1) := '1';
+    end if;
+    if C_E >= g_data_mant + 1 then
+      v(C_W - 2 downto g_data_mant) := std_logic_vector(to_unsigned(C_E - g_data_mant, g_data_exp));
+    else
+      v(C_E - 1) := '1';
+    end if;
     return v;
   end function;
 
@@ -317,11 +404,13 @@ begin
     wait until rising_edge(clk_i);
     dv_i <= '1';
     --   normal vectors
-    for i in 0 to C_N_NORM - 1 loop
-      din_a_i <= to_slv(to_float(C_A(i), g_data_exp, g_data_mant));
-      din_b_i <= to_slv(to_float(C_B(i), g_data_exp, g_data_mant));
-      wait until rising_edge(clk_i);
-    end loop;
+    if C_SP then
+      for i in 0 to C_N_NORM - 1 loop
+        din_a_i <= to_slv(to_float(C_A(i), g_data_exp, g_data_mant));
+        din_b_i <= to_slv(to_float(C_B(i), g_data_exp, g_data_mant));
+        wait until rising_edge(clk_i);
+      end loop;
+    end if;
     --   special bit-pattern vectors
     for i in 0 to C_N_SPEC - 1 loop
       din_a_i <= C_SPEC_A(i);
@@ -329,11 +418,21 @@ begin
       wait until rising_edge(clk_i);
     end loop;
     --   denormal-arithmetic vectors
-    for i in 0 to C_N_DENO - 1 loop
-      din_a_i <= to_slv(to_float(C_AD(i), g_data_exp, g_data_mant));
-      din_b_i <= to_slv(to_float(C_BD(i), g_data_exp, g_data_mant));
-      wait until rising_edge(clk_i);
-    end loop;
+    if C_SP then
+      for i in 0 to C_N_DENO - 1 loop
+        din_a_i <= to_slv(to_float(C_AD(i), g_data_exp, g_data_mant));
+        din_b_i <= to_slv(to_float(C_BD(i), g_data_exp, g_data_mant));
+        wait until rising_edge(clk_i);
+      end loop;
+    end if;
+    --   leading-zero vectors
+    if C_LZ_PHASE then
+      for i in 0 to C_N_LZ - 1 loop
+        din_a_i <= f_lz_op(i, 0);
+        din_b_i <= f_lz_op(i, 1);
+        wait until rising_edge(clk_i);
+      end loop;
+    end if;
     dv_i <= '0';
     wait;
   end process;
@@ -344,8 +443,9 @@ begin
   begin
     wait until dv_add = '1';  -- add and sub have the same latency
 
-    --   ---- normal phase ----
+    --   ---- normal phase (8/23 only) ----
     for i in 0 to C_N_NORM - 1 loop
+      exit when not C_SP;
       v_a       := to_float(C_A(i), g_data_exp, g_data_mant);
       v_b       := to_float(C_B(i), g_data_exp, g_data_mant);
       v_ref_add := v_a + v_b;
@@ -392,9 +492,10 @@ begin
       wait until rising_edge(clk_i);
     end loop;
 
-    --   ---- denormal phase: check dout (1 ULP vs. float_pkg reference)
-    --   and assert error_o = "0000" (denormals are not errors)
+    --   ---- denormal phase (8/23 only): check dout (1 ULP vs. float_pkg
+    --   reference) and assert error_o = "0000" (denormals are not errors)
     for i in 0 to C_N_DENO - 1 loop
+      exit when not C_SP;
       v_a       := to_float(C_AD(i), g_data_exp, g_data_mant);
       v_b       := to_float(C_BD(i), g_data_exp, g_data_mant);
       v_ref_add := v_a + v_b;
@@ -427,6 +528,60 @@ begin
       s_n_checks <= s_n_checks + 4;
       wait until rising_edge(clk_i);
     end loop;
+
+    --   ---- leading-zero phase: the cancelling DUT bit-exact, the other
+    --   within 1 ULP of float_pkg, error_o = "0000" on both
+    if C_LZ_PHASE then
+      for i in 0 to C_N_LZ - 1 loop
+        v_a := to_float(f_lz_op(i, 0), g_data_exp, g_data_mant);
+        v_b := to_float(f_lz_op(i, 1), g_data_exp, g_data_mant);
+        v_ref_add := v_a + v_b;
+        v_ref_sub := v_a - v_b;
+        wait for 1 ps;
+        if i mod 2 = 0 then
+          if dout_add /= f_lz_exact(i) then
+            s_n_errors <= s_n_errors + 1;
+            report "sum(add) mismatch on leading-zero vec " & integer'image(i)
+                   & " a=" & to_hstring(f_lz_op(i, 0)) & " b=" & to_hstring(f_lz_op(i, 1))
+                   & " dout=" & to_hstring(dout_add) & " expected=" & to_hstring(f_lz_exact(i))
+              severity warning;
+          end if;
+          if not f_within_1ulp(dout_sub, to_slv(v_ref_sub)) then
+            s_n_errors <= s_n_errors + 1;
+            report "sum(sub) mismatch on leading-zero vec " & integer'image(i)
+                   & " dout=" & to_hstring(dout_sub) & " ref=" & to_hstring(to_slv(v_ref_sub))
+              severity warning;
+          end if;
+        else
+          if dout_sub /= f_lz_exact(i) then
+            s_n_errors <= s_n_errors + 1;
+            report "sum(sub) mismatch on leading-zero vec " & integer'image(i)
+                   & " a=" & to_hstring(f_lz_op(i, 0)) & " b=" & to_hstring(f_lz_op(i, 1))
+                   & " dout=" & to_hstring(dout_sub) & " expected=" & to_hstring(f_lz_exact(i))
+              severity warning;
+          end if;
+          if not f_within_1ulp(dout_add, to_slv(v_ref_add)) then
+            s_n_errors <= s_n_errors + 1;
+            report "sum(add) mismatch on leading-zero vec " & integer'image(i)
+                   & " dout=" & to_hstring(dout_add) & " ref=" & to_hstring(to_slv(v_ref_add))
+              severity warning;
+          end if;
+        end if;
+        if err_add /= "0000" or err_sub /= "0000" then
+          s_n_errors <= s_n_errors + 1;
+          report "sum error_o /= 0 on leading-zero vec " & integer'image(i)
+                 & " add=" & to_hstring(err_add) & " sub=" & to_hstring(err_sub)
+            severity warning;
+        end if;
+        s_n_checks <= s_n_checks + 4;
+        wait until rising_edge(clk_i);
+      end loop;
+    else
+      report "leading-zero phase skipped: it needs g_data_exp >= 3 and"
+           & " g_data_mant >= 2 (this run: " & integer'image(g_data_exp)
+           & "/" & integer'image(g_data_mant) & ")"
+        severity note;
+    end if;
 
     wait for 5 * g_clk_period;
     assert s_n_errors = 0 and s_n_inv_err = 0

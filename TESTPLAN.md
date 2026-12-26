@@ -177,7 +177,9 @@ phases), registered in
   `g_data_mant + 2` leading zeros. The cancelling DUT is compared
   bit-exact (the result is exact, so the same in every rounding mode);
   the other DUT adds the magnitudes and is compared ±1 ULP vs.
-  `ieee.float_pkg`; `error_o = "0000"` on both. The phase runs when
+  `ieee.float_pkg` when `g_data_mant >= 3` (float_pkg rejects narrower
+  fractions; below that the check is skipped with a note and the vector
+  counts 3 checks); `error_o = "0000"` on both. The phase runs when
   `g_data_exp >= 3` and `g_data_mant >= 2`. At 3/7 the shift count
   (`g_data_mant + 1 = 8`) does not fit in `g_data_exp` bits: before the
   fix for "lm_math_fpu_div: subnormal operands are wrong when

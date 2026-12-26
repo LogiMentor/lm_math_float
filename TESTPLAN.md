@@ -30,7 +30,7 @@ Each TB also has its own `run_tb_<name>.do` for focused debug.
 | `tb_lm_math_float_pkg`      | PASS | 29 | n/a | Direct package regression: rounding constants of `lm_math_float_pkg`; sizing, bit, count and resize-right helpers of `lm_math_float_internal_pkg` on explicit `downto` vectors |
 | `tb_lm_math_fi_mult`        | PASS | 14 | 2 (full + truncated) | Direct unsigned multiplier regression: zero/one/max/asymmetric operands, full product, right-aligned truncation, `g_pipe_stages=0` and `g_pipe_stages=2` |
 | `tb_lm_math_int_div`        | PASS | 18 | 2 (chunk 1 + chunk 4) | Direct integer-divider regression: zero dividend, `<`, `=`, and `>` divisor ratios under the FPU in-contract ratio range, non-power-of-two divisors, non-even chunking |
-| `tb_lm_math_fpu_sum`        | PASS | 204 | 2 (add + sub), 2 runs | Default (8/23), 152 checks: 18 normals × 4 (incl. add-side exact cancellation 1.0 + -1.0 and alignment-shift saturation 1e+30 + 1e-30), 10 special × 2 (every `error_o` bit on both signs: -inf-A on bit 2, -NaN-A on bit 0, -NaN-B on bit 1, -inf-B on bit 3 — all sign='1' — plus +inf + -inf where both inf flags fire), 7 denormal-arithmetic × 4 (incl. negative-denormal sign propagation), 8 leading-zero × 4 (cancellations to one ULP of a binade, the cancelling DUT bit-exact), `dv_pre_o`→`dv_o` invariant. 3/7, 52 checks: special and leading-zero vectors |
+| `tb_lm_math_fpu_sum`        | PASS | 268 | 2 (add + sub), 2 runs | Default (8/23), 184 checks: 18 normals × 4 (incl. add-side exact cancellation 1.0 + -1.0 and alignment-shift saturation 1e+30 + 1e-30), 10 special × 2 (every `error_o` bit on both signs: -inf-A on bit 2, -NaN-A on bit 0, -NaN-B on bit 1, -inf-B on bit 3 — all sign='1' — plus +inf + -inf where both inf flags fire), 7 denormal-arithmetic × 4 (incl. negative-denormal sign propagation), 8 leading-zero × 4 (cancellations to one ULP of a binade, the cancelling DUT bit-exact), 8 cancellation × 4 (exact sums of at least half the smallest normal, the cancelling DUT bit-exact), `dv_pre_o`→`dv_o` invariant. 3/7, 84 checks: special, leading-zero and cancellation vectors |
 | `tb_lm_math_fpu_prod`       | PASS | 93 | 1 | 16 normals + 9 special (NaN/inf/0×inf) + 6 FTZ (subnormal product → ±0, incl. the denormal×normal cases that pin the s_delta-alignment fix) + 3 subnormal-input rescue (subnormal×normal → normal-magnitude product, pin the effective-biased-exp fix) + 17 exponent-range boundary, bit-exact (largest finite binade, rounding up to ±inf, true overflow, FTZ at pre-round biased exponent 0 incl. tininess before rounding, smallest normal kept), 7-bit `error_o` decoder |
 | `tb_lm_math_fpu_div`        | PASS | 410 | 1, 5 runs | Default (8/23, `g_chunk_size` 4), 125 checks: 16 normals + 15 special (÷0, inf/0, NaN, over-range, all error_o bits 0/1/2/4/5 on both signs) + 9 denormal/boundary (denormal÷normal, normal÷denormal, denormal÷denormal, subnormal-magnitude result via proc_final's else branch on both signs, overflow→+inf, negative variants) + 2 promotion vectors (a quotient halfway between the largest subnormal and the smallest normal, both signs, bit-exact) + 9 exponent vectors (exactly representable quotients, bit-exact) + 14 range vectors (zero dividend → signed zero, overflow past the exponent range → flagged infinity, the smallest subnormal over a divisor at least `2^g_data_exp` exponents above it → signed zero, `dout` and `error_o` bit-exact) + 6 leading-zero vectors (power-of-two quotients with the smallest subnormal as an operand, bit-exact). 4/3, 56 checks: promotion, exponent, 11 range and 6 leading-zero vectors. Single-stage integer divider: 3/2 with `g_chunk_size` 4, 50 checks (promotion, 7 exponent, 10 range and 6 leading-zero vectors), and 8/23 with `g_chunk_size` 25, 125 checks (all phases). 3/9, 54 checks: promotion, exponent, 10 range and 6 leading-zero vectors, at a format where a subnormal's leading-zero count does not fit in `g_data_exp` bits |
 | `tb_lm_math_fpu_div_rst`    | PASS |  8 | 1 | start-up: `dv_o = '0'` from time 0 with no reset (valid stages up to the `dv_o` tap); mid-stream rst pulse: sanity over-range + no `dv_o` from the in-flight vector across rst + clean recovery (clean vec after rst: `dv_o`, `error_o = "0000000"`, quotient); `dv_i` pulse during rst is ignored |
@@ -44,7 +44,7 @@ Each TB also has its own `run_tb_<name>.do` for focused debug.
 | `tb_lm_math_fpu_to_fpu_s2l` | PASS | 132 | 1 (generic-sized s2l), 3 runs | 3 runs of 44 checks: half → single (default), 4/6 → 5/20 (exponent subtraction wider than `g_dout_exp`) and 11/52 → 15/112 (`g_dout_mant` > 64). Each run: 22 bit-exact small-to-large cases × 2 signs: 4 normals, 14 subnormal cases across the leading-zero range (single bit and bit plus ones; 11 distinct inputs at half and at 4/6, 13 at 11/52, see the bench notes), signed zero, and the documented 1.x mapping of ±inf / NaN inputs to large finite values |
 | `tb_lm_math_fpu_rounding`   | PASS | 72 | 4 (one per mode) | 18 vectors × 4 modes (ZERO / NEAREST / INF / NEGINF). Full (sign × guard) matrix on the normal path, mantissa-overflow exponent bump on both signs, the largest subnormal rounding up to the smallest normal on guard=11, 10 and 01 for both signs, a subnormal round-up that stays subnormal on both signs |
 | `tb_lm_math_latency`        | PASS | 26 | 26 | Latency measured from the RTL: the nine cores with a latency function are checked against their `lm_math_float_pkg` functions and `lm_math_fpu_sqrt` against the README; `lm_math_fi_mult` and `lm_math_int_div` are not covered. Cases: sum ×2, prod ×4 (`g_pipe_stages` 2/3/5/8), div ×5 (incl. `g_chunk_size` 1 and > `g_data_mant`), div2, mult_cmplx ×4 (both architectures), fix_to_fpu ×2, to_fix ×3 (every branch), to_fpu ×2 (both branches), rounding, plus sqrt normal/special against the README values |
-| **Total**                   | **PASS** | **1445** (17 TBs, 26 runs) | — | — |
+| **Total**                   | **PASS** | **1509** (17 TBs, 26 runs) | — | — |
 
 ## How to read the table
 
@@ -57,7 +57,7 @@ Each TB also has its own `run_tb_<name>.do` for focused debug.
   non-default configurations (125 + 56 + 50 + 125 + 54 checks), and
   `tb_lm_math_fpu_div2`, `tb_lm_math_fpu_sqrt` and `tb_lm_math_fpu_sum`,
   which also run at one non-default format each (2 runs of 20, 2 runs of
-  44, and 152 + 52 checks). The suite is 17 testbenches and 26 runs. Each
+  44, and 184 + 84 checks). The suite is 17 testbenches and 26 runs. Each
   assertion compares one DUT output (typically `dout_o`, `error_o`, or
   `dv_o`) against a value computed in the TB.
 * **DUTs** — how many instances of the module are exercised in parallel.
@@ -122,11 +122,12 @@ below 2.0. Expected quotient is
 
 ### `tb_lm_math_fpu_sum`
 Dual-DUT: `uut_add` (`g_operation='1'`) + `uut_sub` (`g_operation='0'`)
-share the same `a_i`/`b_i`. Four phases. The normal and denormal
+share the same `a_i`/`b_i`. Five phases. The normal and denormal
 phases use real-valued stimuli chosen for single precision and run only
-at 8/23; the special and leading-zero phases run at any format. Besides
-the default run (8/23, 152 checks), the regression runs the bench at 3/7
-(52 checks: special and leading-zero phases), registered in
+at 8/23; the special, leading-zero and cancellation phases run at any
+format. Besides the default run (8/23, 184 checks), the regression runs
+the bench at 3/7 (84 checks: special, leading-zero and cancellation
+phases), registered in
 `scripts/run_ghdl_tests.py` (`GENERIC_RUNS`), `run_all.do` and
 `run_tb_lm_math_fpu_sum.do`.
 
@@ -176,13 +177,35 @@ the default run (8/23, 152 checks), the regression runs the bench at 3/7
   `g_data_mant + 2` leading zeros. The cancelling DUT is compared
   bit-exact (the result is exact, so the same in every rounding mode);
   the other DUT adds the magnitudes and is compared ±1 ULP vs.
-  `ieee.float_pkg`; `error_o = "0000"` on both. The phase runs when
+  `ieee.float_pkg` when `g_data_mant >= 3` (float_pkg rejects narrower
+  fractions; below that the check is skipped with a note and the vector
+  counts 3 checks); `error_o = "0000"` on both. The phase runs when
   `g_data_exp >= 3` and `g_data_mant >= 2`. At 3/7 the shift count
   (`g_data_mant + 1 = 8`) does not fit in `g_data_exp` bits: before the
   fix for "lm_math_fpu_div: subnormal operands are wrong when
   g_data_mant > 2**g_data_exp" every vector failed on its cancelling
   DUT (for example `0FF + 500` gave `501`, about -0.5, instead of
   `401`, -2^-9).
+* 8 cancellation vectors, built from raw fields: operands of opposite
+  effective sign whose exact sum is a subnormal with its top fraction
+  bit set, so the normalization shift equals the larger exponent.
+  Vectors 0 to 4 are the single-precision reproductions of
+  "lm_math_fpu_sum: a sum that cancels into the subnormal range is up to
+  4 ULP off (00800000 + 80400000 gives 0)" written for any format
+  (`00800000 + 80400000`, `00800000 + 80C00000`, `01000000 + 80C00000`,
+  `00FFFFFF + 80800001`, `00000001 + 80800000`); vector 5 cancels from
+  exponent 2 and vector 6 from exponent
+  `min(g_data_mant, 2^g_data_exp - 2)`; vector 7 is a control whose
+  result is below half the smallest normal. Even vectors cancel on the
+  add DUT, odd ones on the sub DUT (B's sign flipped). The cancelling
+  DUT is compared bit-exact (exact result, so the same in every rounding
+  mode), the other ±1 ULP vs. `ieee.float_pkg` when `g_data_mant >= 3`
+  (float_pkg rejects narrower fractions; below that the check is
+  skipped with a note and the vector counts 3 checks), and
+  `error_o = "0000"` on both. Same width condition as the leading-zero
+  phase. Before the
+  fix vectors 0 to 6 failed at 8/23, 3/7 and 4/3 (for example
+  `00800000 + 80400000` gave `00000000` instead of `00400000`).
 
 A continuous-time `proc_dv_pre_invariant` verifies the
 `dv_pre_o` → `dv_o` pipeline relationship throughout; its counter

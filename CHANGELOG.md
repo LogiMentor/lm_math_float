@@ -140,8 +140,39 @@ synthesized netlists unchanged. The fix under Fixed changes results.
   is nonzero and must not be used then. Latency and ports are unchanged. Resolves "lm_math_fpu_div:
   subnormal operands are wrong when g_data_mant > 2**g_data_exp".
   `tb_lm_math_fpu_div` and `tb_lm_math_fpu_sum` have a new leading-zero
-  phase, and the regression runs them at 3/9 and 3/7; the suite is now 17
-  testbenches, run as 26 simulations, with 1445 checks.
+  phase, and the regression runs them at 3/9 and 3/7.
+- `lm_math_fpu_sum`: a cancellation whose exact result is a subnormal with
+  its top fraction bit set (at least half the smallest normal) now gives
+  that subnormal, bit-exact in every rounding mode. The normalization
+  shifted the sum one place too far and dropped its leading bit, so the
+  result was up to `2^(g_data_mant - 1)` ULP too small in magnitude, with
+  `error_o` all-zero. For example at single precision `00800000 + 80400000`
+  gave `00000000` instead of `00400000`, and `00FFFFFF + 80800001` gave
+  `007FFFFC` instead of `007FFFFE`. Smaller subnormal results were already
+  correct. At 4/3 this changes 264 of the 65536 operand pairs in each
+  rounding mode and operation, at 3/7 72820 of 4194304.
+  `lm_math_fpu_mult_cmplx` is affected through its sum instances. Where
+  `2**g_data_exp - 1 <= g_data_mant + 1` (for example 3/6, 3/7), some
+  pairs with an infinite or NaN operand (`error_o` nonzero) also get a
+  different raw `dout`; `error_o` never changes. Per mode and operation,
+  4 pairs change at 3/6, all an infinity against a finite operand
+  (`1BF + 3C0`: `200` becomes `220`, `error_o = 8`). At 3/7 520 pairs
+  change: 8 infinity against finite (`37D + 780`: `440` becomes `460`,
+  `error_o = 8`), 4 NaN against finite (`37F + 781`: `440` becomes `460`,
+  `error_o = 2`), 4 NaN against infinity (`380 + 781`: `400` becomes
+  `440`, `error_o = 6`) and 504 NaN against NaN (`381 + 782`: `400`
+  becomes `440`, `error_o = 3`). The raw outputs of
+  `lm_math_fpu_mult_cmplx` change in the same way at those formats, with
+  an infinite or NaN operand or when an internal result overflows.
+  `dout` is a raw value whenever `error_o` is nonzero and must not be
+  used then. The
+  normalization shift is now registered one stage earlier, so the core
+  has one shifter instead of two (at 8/23 about 16% fewer LUTs with
+  Vivado and ALMs with Quartus). Latency and ports are unchanged.
+  Resolves "lm_math_fpu_sum: a sum that cancels
+  into the subnormal range is up to 4 ULP off (00800000 + 80400000 gives
+  0)". `tb_lm_math_fpu_sum` has a new cancellation phase; the suite is now
+  17 testbenches, run as 26 simulations, with 1509 checks.
 
 ## [1.1.0] - 2026-12-19
 

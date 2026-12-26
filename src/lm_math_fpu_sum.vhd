@@ -53,6 +53,10 @@
 -- 2026  1.1.0    Logimentor  Latency documentation in the header.
 -- 2026  2.0.0    Logimentor  Leading-zero count wide enough for
 --                            g_data_mant + 1 >= 2**g_data_exp.
+-- 2026  2.0.0    Logimentor  Subnormal result when the normalization
+--                            shift equals the larger exponent; the
+--                            normalization shift is registered one
+--                            stage earlier (one shifter).
 --=============================================================================
 
 library ieee;
@@ -127,7 +131,6 @@ architecture a_rtl of lm_math_fpu_sum is
   signal s_car_small          : unsigned(C_CAR - 1 downto 0);
   signal s_car_large          : unsigned(C_CAR - 1 downto 0);
   signal s_car_large_d        : std_logic_vector(C_CAR - 1 downto 0);
-  signal s_car_large_dd       : std_logic_vector(C_CAR - 1 downto 0);
   signal s_mantissa_small     : unsigned(C_MANT - 1 downto 0);
   signal s_mantissa_large     : unsigned(C_MANT - 1 downto 0);
   signal s_small_is_denorm    : std_logic;
@@ -153,8 +156,7 @@ architecture a_rtl of lm_math_fpu_sum is
   signal s_b_is_denorm        : std_logic;
   signal s_delta              : unsigned(C_CAR - 1 downto 0);
   signal s_res_shift          : unsigned(C_SHIFT_W - 1 downto 0);
-  signal s_res_shift_d        : unsigned(C_SHIFT_W - 1 downto 0);
-  signal s_testcar            : std_logic_vector(1 downto 0);
+  signal s_norm_shift         : unsigned(C_SHIFT_W downto 0);
   signal s_go_to_sum          : std_logic;
   signal s_go_to_sum_d        : std_logic;
   signal s_error              : std_logic_vector(3 downto 0);
@@ -372,7 +374,6 @@ begin
       else
         s_res_shift <= (others => '0');
       end if;
-      s_res_shift_d <= s_res_shift;
       s_result_d    <= s_result;
       s_result_dd   <= s_result_d;
     end if;
@@ -382,15 +383,21 @@ begin
   begin
     if rising_edge(clk_i) then
       if unsigned(s_car_large_d) > s_res_shift then
-        -- less than s_car_large_d, so it fits in C_CAR bits
-        s_car_test <= resize(unsigned(s_car_large_d) - s_res_shift, C_CAR);
-        s_testcar  <= "11";
-      elsif unsigned(s_car_large_d) = s_res_shift then
-        s_car_test <= (others => '0');
-        s_testcar  <= "01";
+        -- A normal result. The difference is less than s_car_large_d, so
+        -- it fits in C_CAR bits; the shift drops the hidden bit.
+        s_car_test   <= resize(unsigned(s_car_large_d) - s_res_shift, C_CAR);
+        s_norm_shift <= resize(s_res_shift, C_SHIFT_W + 1) + 2;
       else
+        -- A subnormal result, including s_car_large_d = s_res_shift where
+        -- the normalized exponent would be 0. Its fraction is the sum at
+        -- exponent 1, which has no hidden bit, so the shift is the larger
+        -- exponent plus 1 (plus 2 for a subnormal larger operand).
         s_car_test <= (others => '0');
-        s_testcar  <= "00";
+        if unsigned(s_car_large_d) = 0 then
+          s_norm_shift <= to_unsigned(2, C_SHIFT_W + 1);
+        else
+          s_norm_shift <= resize(unsigned(s_car_large_d), C_SHIFT_W + 1) + 1;
+        end if;
       end if;
     end if;
   end process proc_result_shift;
@@ -419,26 +426,11 @@ begin
         end if;
         s_mantissa <= s_result_dd(s_result_dd'left - 2 downto 0);
       else
-        if s_testcar = "11" then
-          s_car      <= s_car_test;
-          s_mantissa <= shift_left(s_result_dd, to_integer(s_res_shift_d) + 2)
-                                  (s_result_dd'left downto 2);
-        elsif s_testcar = "01" then
-          s_car      <= (others => '0');
-          s_mantissa <= shift_left(s_result_dd, to_integer(s_res_shift_d) + 2)
-                                  (s_result_dd'left downto 2);
-        else
-          s_car <= (others => '0');
-          if unsigned(s_car_large_dd) = 0 then
-            s_mantissa <= shift_left(s_result_dd,
-                                     to_integer(unsigned(s_car_large_dd)) + 2)
-                                    (s_result_dd'left downto 2);
-          else
-            s_mantissa <= shift_left(s_result_dd,
-                                     to_integer(unsigned(s_car_large_dd)) + 1)
-                                    (s_result_dd'left downto 2);
-          end if;
-        end if;
+        -- normalization by the shift registered in proc_result_shift
+        -- (s_car_test is zero for a subnormal result)
+        s_car      <= s_car_test;
+        s_mantissa <= shift_left(s_result_dd, to_integer(s_norm_shift))
+                                (s_result_dd'left downto 2);
       end if;
     end if;
   end process proc_car_mant_extraction;
@@ -462,8 +454,6 @@ begin
       -- car_large delayed by 4 (multi-bit shift register)
       s_car_large_dly <= s_car_large_dly(s_car_large_dly'left - C_CAR downto 0)
                          & std_logic_vector(s_car_large);
-      -- car_large delayed by 5 total = 4 + 1
-      s_car_large_dd <= s_car_large_d;
       -- dv delayed by C_DV_DELAY = 9; proc_delay_dv adds the final stage
       s_dv_dly <= s_dv_dly(s_dv_dly'left - 1 downto 0) & dv_i;
     end if;

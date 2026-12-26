@@ -837,6 +837,145 @@ class GenericRejection(ToolScriptTest):
                 self.assertIn(f"--generic on Diamond needs the Synplify flow, not {synthesis}", stderr)
 
 
+def vhdl_integer_constants(*paths: Path) -> dict[str, int]:
+    """Integer constants of VHDL packages, with a constant that names another one resolved."""
+    raw: dict[str, str] = {}
+    for path in paths:
+        text = synth.strip_vhdl_comments(path.read_text(encoding="utf-8"))
+        for name, value in re.findall(r"\bconstant\s+(\w+)\s*:\s*integer\s*:=\s*(\w+)\s*;", text, re.IGNORECASE):
+            raw[name.upper()] = value
+    values: dict[str, int] = {}
+    for name in raw:
+        value, seen = raw[name], {name}
+        while not re.fullmatch(r"[0-9]+", value):
+            if value.upper() in seen or value.upper() not in raw:
+                break
+            seen.add(value.upper())
+            value = raw[value.upper()]
+        if re.fullmatch(r"[0-9]+", value):
+            values[name] = int(value)
+    return values
+
+
+class DefaultGenerics(ToolScriptTest):
+    """SYNTH_DEFAULT_GENERICS: the values for generics without a default."""
+
+    # The constant each table entry stands for. A core that starts to support
+    # C_LM_FLOAT_ROUND_EVEN switches its entry here and in the table.
+    EXPECTED = {
+        "lm_math_fpu_rounding": {"g_round_mode": "C_LM_FLOAT_ROUND_AWAY"},
+        "lm_math_fpu_sum": {"g_round_mode": "C_LM_FLOAT_ROUND_AWAY"},
+        "lm_math_fpu_prod": {"g_round_mode": "C_LM_FLOAT_ROUND_AWAY"},
+        "lm_math_fpu_div": {"g_round_mode": "C_LM_FLOAT_ROUND_AWAY"},
+        "lm_math_fpu_div2": {"g_round_mode": "C_LM_FLOAT_ROUND_AWAY"},
+        "lm_math_fpu_mult_cmplx": {"g_round_mode": "C_LM_FLOAT_ROUND_AWAY"},
+    }
+
+    def run_script(self, *options: str, environment: dict[str, str] | None = None) -> tuple[subprocess.CompletedProcess[str], Path, Path]:
+        started = self.folder / "started"
+        launcher = fake_tool(self.folder, "tool", f"open({str(started)!r}, 'w').close()\n")
+        output = self.folder / "out"
+        result = subprocess.run(
+            [sys.executable, str(Path(synth.__file__)), *options, "--output-dir", str(output)]
+            + [item for tool in ("vivado", "quartus", "diamond", "libero") for item in (TOOL_OPTIONS[tool], str(launcher))],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            env={**os.environ, **(environment or {})},
+            check=False,
+        )
+        return result, output, started
+
+    def summary_generics(self, output: Path) -> dict[tuple[str, str], str]:
+        with (output / "synthesis_summary.csv").open(encoding="utf-8", newline="") as handle:
+            return {(row["tool"], row["module"]): row["generics"] for row in csv.DictReader(handle)}
+
+    def test_table_matches_the_package_constants(self) -> None:
+        constants = vhdl_integer_constants(
+            synth.ROOT / "src" / "lm_math_float_internal_pkg.vhd", synth.ROOT / "src" / "lm_math_float_pkg.vhd"
+        )
+        modes = {name: value for name, value in constants.items() if name.startswith("C_LM_FLOAT_")}
+        self.assertEqual(len(modes), 5, constants)
+        self.assertEqual(
+            {top: set(entries) for top, entries in synth.SYNTH_DEFAULT_GENERICS.items()},
+            {top: set(entries) for top, entries in self.EXPECTED.items()},
+        )
+        for top, entries in self.EXPECTED.items():
+            for name, constant in entries.items():
+                with self.subTest(module=top, generic=name):
+                    self.assertEqual(int(synth.SYNTH_DEFAULT_GENERICS[top][name]), modes[constant])
+
+    def test_every_generic_without_a_default_gets_a_value(self) -> None:
+        for top in synth.SYNTH_TOPS:
+            with self.subTest(module=top):
+                chosen = synth.module_generics([], [top])[top]
+                names = {generic.name for generic in chosen}
+                self.assertLessEqual(set(synth.generics_without_default(top)), names)
+                self.assertEqual(names, set(synth.SYNTH_DEFAULT_GENERICS.get(top, {})))
+
+    def test_round_mode_cores_have_no_default(self) -> None:
+        for top in self.EXPECTED:
+            with self.subTest(module=top):
+                self.assertIn("g_round_mode", synth.generics_without_default(top))
+
+    def test_table_per_module_and_override(self) -> None:
+        result, output, started = self.run_script(
+            "--tools", "vivado,quartus", "--emit-only", "--module", "lm_math_fpu_rounding,lm_math_fpu_sqrt"
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(started.exists())
+        generics = self.summary_generics(output)
+        for tool in ("vivado", "quartus"):
+            self.assertEqual(generics[(tool, "lm_math_fpu_rounding")], "g_round_mode=108")
+            self.assertEqual(generics[(tool, "lm_math_fpu_sqrt")], "")
+        vivado = (synth.tool_work_dir(output, "vivado", "lm_math_fpu_rounding") / "run_vivado.tcl").read_text(encoding="utf-8")
+        self.assertIn("-generic {g_round_mode=108}", vivado)
+        sqrt = (synth.tool_work_dir(output, "vivado", "lm_math_fpu_sqrt") / "run_vivado.tcl").read_text(encoding="utf-8")
+        self.assertNotIn("-generic", sqrt)
+
+        result, output, _ = self.run_script(
+            "--tools", "vivado", "--emit-only", "--module", "lm_math_fpu_rounding,lm_math_fpu_sum",
+            "--generic", "g_round_mode=102",
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        generics = self.summary_generics(output)
+        self.assertEqual(generics[("vivado", "lm_math_fpu_rounding")], "g_round_mode=102")
+        self.assertEqual(generics[("vivado", "lm_math_fpu_sum")], "g_round_mode=102")
+        self.assertIn("--generic: g_round_mode=102", (output / "synthesis_summary.md").read_text(encoding="utf-8"))
+
+    def test_vivado_evaluates_assertions(self) -> None:
+        script = synth.vivado_script("lm_math_fpu_sum", self.folder / "vivado", 10.0, []).read_text(encoding="utf-8")
+        lines = [line for line in script.splitlines() if line.startswith("synth_design ")]
+        self.assertEqual(len(lines), 1, script)
+        self.assertIn(" -assert", lines[0])
+
+    def test_missing_value_stops_the_run(self) -> None:
+        with mock.patch.dict(synth.SYNTH_DEFAULT_GENERICS, clear=True):
+            with self.assertRaisesRegex(ValueError, r"lm_math_fpu_sum: generic g_round_mode has no default and no value"):
+                synth.module_generics([], ["lm_math_fpu_sqrt", "lm_math_fpu_sum"])
+            override = [synth.parse_generic_literal("g_round_mode", "103")]
+            self.assertEqual(synth.module_generics(override, ["lm_math_fpu_sum"])["lm_math_fpu_sum"], override)
+
+    def test_table_entry_is_checked_against_the_entity(self) -> None:
+        for entry, message in (({"g_nope": "1"}, "has no generic named g_nope"), ({"g_round_mode": "true"}, "give an integer literal")):
+            with self.subTest(entry=entry):
+                with mock.patch.dict(synth.SYNTH_DEFAULT_GENERICS, {"lm_math_fpu_sum": entry}):
+                    with self.assertRaisesRegex(ValueError, message):
+                        synth.module_generics([], ["lm_math_fpu_sum"])
+
+    def test_diamond_lse_refuses_round_mode_cores_only(self) -> None:
+        lse = {"LM_SYNTH_DIAMOND_SYNTH": "lse"}
+        result, output, started = self.run_script("--tools", "diamond", "--module", "lm_math_fpu_sum", environment=lse)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("a generic without a default (SYNTH_DEFAULT_GENERICS) on Diamond needs the Synplify flow, not lse", result.stderr)
+        self.assertIn("lm_math_fpu_sum: g_round_mode=108", result.stderr)
+        self.assertFalse(started.exists())
+        self.assertFalse(output.exists())
+        result, output, _ = self.run_script("--tools", "diamond", "--emit-only", "--module", "lm_math_fpu_sqrt", environment=lse)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.summary_generics(output), {("diamond", "lm_math_fpu_sqrt"): ""})
+
+
 def vcom_lines(name: str, error: str = "") -> list[str]:
     """What vcom prints for one file, as QuestaSim copies it to stdout."""
     lines = [f"# vcom -2008 -work work /some where/{name} ", "# ** Note: (vcom-220) 'modelsim.ini' is used."]

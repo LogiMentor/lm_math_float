@@ -100,6 +100,24 @@ SYNTH_TOPS = [
     "lm_math_fpu_mult_cmplx",
 ]
 
+# Generics the script supplies for a module when --generic does not: a
+# generic without a default (g_round_mode has none since 2.0.0) needs a
+# value for the module to elaborate as a top level. VHDL integer literals,
+# checked against each entity before any tool starts; test_tool_scripts.py
+# checks the values against the constants of lm_math_float_pkg. --generic
+# replaces an entry for the selected modules. 108 is C_LM_FLOAT_ROUND_AWAY,
+# which gives the 1.x results, so campaigns stay comparable with 1.1.0;
+# each core switches its entry to C_LM_FLOAT_ROUND_EVEN (101) in the change
+# that makes it support that mode.
+SYNTH_DEFAULT_GENERICS: dict[str, dict[str, str]] = {
+    "lm_math_fpu_rounding": {"g_round_mode": "108"},
+    "lm_math_fpu_sum": {"g_round_mode": "108"},
+    "lm_math_fpu_prod": {"g_round_mode": "108"},
+    "lm_math_fpu_div": {"g_round_mode": "108"},
+    "lm_math_fpu_div2": {"g_round_mode": "108"},
+    "lm_math_fpu_mult_cmplx": {"g_round_mode": "108"},
+}
+
 # Utilization per vendor: the report to read (globs relative to the tool's
 # work directory; the first file found is the only one used, so a row never
 # mixes two stages) and the patterns per summary column, whose numbers are
@@ -342,6 +360,16 @@ def strip_vhdl_comments(text: str) -> str:
 
 def entity_generics(top: str) -> dict[str, str]:
     """Generic names (lower case) and declared types of entity `top` in src/<top>.vhd."""
+    return {name: gtype for name, (gtype, _) in entity_generic_declarations(top).items()}
+
+
+def generics_without_default(top: str) -> list[str]:
+    """Generic names (lower case) of entity `top` that have no default value."""
+    return [name for name, (_, has_default) in entity_generic_declarations(top).items() if not has_default]
+
+
+def entity_generic_declarations(top: str) -> dict[str, tuple[str, bool]]:
+    """Generic names (lower case) of entity `top`: declared type and whether it has a default."""
     source = strip_vhdl_comments((ROOT / "src" / f"{top}.vhd").read_text(encoding="utf-8"))
     match = re.search(rf"\bentity\s+{re.escape(top)}\s+is\b(.*?)\bend\b", source, re.IGNORECASE | re.DOTALL)
     if not match:
@@ -355,15 +383,16 @@ def entity_generics(top: str) -> dict[str, str]:
         depth += {"(": 1, ")": -1}.get(header[index], 0)
         index += 1
     body = header[clause.end() : index - 1]
-    generics: dict[str, str] = {}
+    generics: dict[str, tuple[str, bool]] = {}
     for item in body.split(";"):
         if ":" not in item:
             continue
         names, declaration = item.split(":", 1)
         gtype = declaration.split(":=", 1)[0].strip().lower()
+        has_default = ":=" in declaration
         for name in names.split(","):
             if name.strip():
-                generics[name.strip().lower()] = " ".join(gtype.split())
+                generics[name.strip().lower()] = (" ".join(gtype.split()), has_default)
     return generics
 
 
@@ -425,6 +454,35 @@ def parse_generics(values: list[str], modules: list[str]) -> list[Generic]:
                 raise ValueError(f"--generic {generic.name}: {top} has no generic named {generic.name}")
             check_generic_type(top, generic, declared[generic.name])
     return generics
+
+
+def module_generics(overrides: list[Generic], modules: list[str]) -> dict[str, list[Generic]]:
+    """The generics each module is built with: its SYNTH_DEFAULT_GENERICS entries, replaced
+    by --generic where both name a generic, plus the other --generic options.
+
+    Raises ValueError when a table entry does not fit the entity or when a generic without a
+    default gets no value, so that the run stops before any tool starts.
+    """
+    result: dict[str, list[Generic]] = {}
+    for top in modules:
+        declared = entity_generics(top)
+        chosen: dict[str, Generic] = {}
+        for name, literal in SYNTH_DEFAULT_GENERICS.get(top, {}).items():
+            if name not in declared:
+                raise ValueError(f"SYNTH_DEFAULT_GENERICS: {top} has no generic named {name}")
+            generic = parse_generic_literal(name, literal)
+            check_generic_type(top, generic, declared[name])
+            chosen[name] = generic
+        for generic in overrides:
+            chosen[generic.name] = generic
+        missing = [name for name in generics_without_default(top) if name not in chosen]
+        if missing:
+            raise ValueError(
+                f"{top}: generic {', '.join(missing)} has no default and no value; give it with "
+                f"--generic {missing[0]}=VALUE or add it to SYNTH_DEFAULT_GENERICS"
+            )
+        result[top] = list(chosen.values())
+    return result
 
 
 def generics_text(generics: list[Generic]) -> str:
@@ -497,6 +555,8 @@ def write_common_sdc(work_dir: Path, clock_period_ns: float) -> Path:
 
 
 def vivado_script(top: str, work_dir: Path, clock_period_ns: float, generics: list[Generic]) -> Path:
+    # -assert: Vivado evaluates VHDL assertions only with this option, so that
+    # the cores' elaboration checks (rounding mode, width limits) stop the run.
     script = work_dir / "run_vivado.tcl"
     files = source_list_tcl()
     generic_options = "".join(
@@ -512,7 +572,7 @@ set_property target_language VHDL [current_project]
 foreach src ${{src_files}} {{
   read_vhdl -vhdl2008 -library {LIB_NAME} $src
 }}
-synth_design -top {top} -part ${{part}} -mode out_of_context{generic_options}
+synth_design -top {top} -part ${{part}} -mode out_of_context -assert{generic_options}
 if {{[llength [get_ports -quiet clk_i]] > 0}} {{
   create_clock -period ${{clk_period}} -name clk_i [get_ports clk_i]
 }}
@@ -889,7 +949,7 @@ def format_float(value: float | None) -> str:
 
 
 def write_summary(
-    results: list[SynthResult], output_root: Path, clock_period_ns: float, generics: list[Generic]
+    results: list[SynthResult], output_root: Path, clock_period_ns: float, overrides: list[Generic]
 ) -> None:
     output_root.mkdir(parents=True, exist_ok=True)
     csv_path = output_root / "synthesis_summary.csv"
@@ -936,7 +996,9 @@ def write_summary(
         "",
         f"Clock target: {clock_period_ns:.3f} ns",
         "",
-        f"Generics: {generics_text(generics) or 'none (default generics)'}",
+        f"--generic: {generics_text(overrides) or 'none'}. The Generics column lists the generics "
+        "each row was built with: --generic and the script's defaults for generics without one "
+        "(SYNTH_DEFAULT_GENERICS); every other generic keeps its default.",
         "",
         "| Tool | Module | Status | Fmax MHz | WNS ns | LUT | LUT unit | Reg | DSP | RAM | Generics |",
         "|---|---|---|---:|---:|---:|---|---:|---:|---:|---|",
@@ -1013,7 +1075,9 @@ def main() -> int:
             "Generic override as a VHDL literal: an integer (8), a std_logic character "
             "('0' or '1') or a boolean (true or false). May be repeated. Applies to every "
             "selected module and is checked against each module's entity before any tool "
-            "runs. Supported on every tool; on Diamond with the Synplify flow only (the default)."
+            "runs; it replaces the script's value for a generic without a default "
+            "(SYNTH_DEFAULT_GENERICS: g_round_mode=108, C_LM_FLOAT_ROUND_AWAY). Supported on "
+            "every tool; on Diamond with the Synplify flow only (the default)."
         ),
     )
     parser.add_argument(
@@ -1095,6 +1159,7 @@ def main() -> int:
         parser.error(str(exc))
     try:
         generics = parse_generics(args.generic, modules)
+        per_module = module_generics(generics, modules)
     except (OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
@@ -1102,12 +1167,15 @@ def main() -> int:
     # On the requested tools, before discovery: a tool that is not installed
     # must not be dropped silently here. In the tested Diamond 3.14 LSE flow,
     # several integer overrides, including 10, 23 and 52, were interpreted as
-    # strings and failed elaboration. Generic overrides therefore require the
-    # Synplify flow.
+    # strings and failed elaboration. Generics, from --generic or from
+    # SYNTH_DEFAULT_GENERICS, therefore require the Synplify flow.
     selected_tools = args.tools
-    if generics and "diamond" in selected_tools and DIAMOND_SYNTH.lower() != "synplify":
+    with_generics = [top for top in modules if per_module[top]]
+    if with_generics and "diamond" in selected_tools and DIAMOND_SYNTH.lower() != "synplify":
+        source = "--generic" if generics else "a generic without a default (SYNTH_DEFAULT_GENERICS)"
         print(
-            f"error: --generic on Diamond needs the Synplify flow, not {DIAMOND_SYNTH}: in the tested "
+            f"error: {source} on Diamond needs the Synplify flow, not {DIAMOND_SYNTH} "
+            f"({with_generics[0]}: {generics_text(per_module[with_generics[0]])}): in the tested "
             "Diamond 3.14 LSE flow, several integer overrides, including 10, 23 and 52, were interpreted "
             "as strings and failed elaboration; set LM_SYNTH_DIAMOND_SYNTH=synplify",
             file=sys.stderr,
@@ -1150,7 +1218,7 @@ def main() -> int:
                 output_root=output_root,
                 clock_period_ns=args.clock_period,
                 emit_only=args.emit_only,
-                generics=generics,
+                generics=per_module[top],
                 timeout_s=args.timeout,
             )
             results.append(result)

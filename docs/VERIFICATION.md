@@ -11,7 +11,7 @@ integration limits for `lm_math_float`.
 The repository includes 17 self-checking VHDL testbenches, run as 26
 simulations (`tb_lm_math_fpu_div` runs in five configurations,
 `tb_lm_math_fpu_to_fpu_s2l` at three formats, `tb_lm_math_fpu_div2`,
-`tb_lm_math_fpu_sqrt` and `tb_lm_math_fpu_sum` at two), with 1445 documented
+`tb_lm_math_fpu_sqrt` and `tb_lm_math_fpu_sum` at two), with 1509 documented
 checks. The testbenches are expected to print `TEST PASSED` and to stop with
 `severity failure` on mismatches.
 

@@ -84,6 +84,10 @@ design, but golden vectors recorded with 1.x differ.
 | `lm_math_fpu_sum` | `g_data_mant + 1 >= 2**g_data_exp` (for example 3/7, 4/15, 5/31): a cancellation into the subnormal range, for example `0FF + 500` at 3/7 | a normal number near the operands (`501`) | the subnormal result (`401`) |
 | `lm_math_fpu_mult_cmplx` | The same formats as `lm_math_fpu_sum`: a real or imaginary part that cancels into the subnormal range | as `lm_math_fpu_sum` | as `lm_math_fpu_sum` |
 | `lm_math_fpu_sum` | The same formats: an infinity against a finite operand with nearly the same raw fields (`error_o` bit 2 or 3 set), for example `37F + 780` (largest finite + -inf) at 3/7 | `780`, which is -inf only by chance | `420`; `error_o` unchanged (`8`). **`dout` is a raw-field value whenever `error_o` is nonzero and must not be used then**; canonical special outputs may come in a later minor |
+| `lm_math_fpu_sum` | Any format: operands of opposite effective sign whose exact sum is a subnormal of at least half the smallest normal, for example `00800000 + 80400000` or `00FFFFFF + 80800001` at single precision | the leading bit dropped, up to `2^(g_data_mant - 1)` ULP too small in magnitude (`00000000`, `007FFFFC`); `error_o` all-zero | the exact subnormal (`00400000`, `007FFFFE`), in every rounding mode |
+| `lm_math_fpu_mult_cmplx` | Any format: a real or imaginary part computed by an internal sum of that kind | as `lm_math_fpu_sum` | as `lm_math_fpu_sum` |
+| `lm_math_fpu_sum` | `2**g_data_exp - 1 <= g_data_mant + 1` (for example 3/6, 3/7): an infinity against a finite operand of opposite sign with nearly the same raw fields (`error_o` bit 2 or 3 set), for example `37D + 780` at 3/7 | a raw value (`440`) | another raw value (`460`); `error_o` unchanged (`8`). As above, `dout` must not be used while `error_o` is nonzero |
+| `lm_math_fpu_mult_cmplx` | The same formats: an infinite operand, or an internal result that overflows (`error_o` set), for example `2FD + i301` at 3/7 with three multipliers | a raw value | another raw value; `error_o` unchanged |
 
 ## Compile order
 

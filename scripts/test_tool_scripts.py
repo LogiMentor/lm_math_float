@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Logimentor
 
-"""Tests of run_synth_reports.py and run_questa_tests.py with fake tools.
+"""Tests of run_synth_reports.py, run_questa_tests.py and run_ghdl_tests.py with fake tools.
 
 No vendor tool or license is needed. Run, with unclosed files as errors:
 python3 -W error::ResourceWarning -X dev scripts/test_tool_scripts.py
@@ -30,6 +30,7 @@ from unittest import mock
 
 sys.dont_write_bytecode = True  # keep scripts/ free of __pycache__
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import run_ghdl_tests as ghdl  # noqa: E402
 import run_questa_tests as questa  # noqa: E402
 import run_synth_reports as synth  # noqa: E402
 import tool_process  # noqa: E402
@@ -966,6 +967,41 @@ class QuestaRuns(ToolScriptTest):
         ]
         returncode, output = self.run_questa(runs, extra={runs[0]: normal})
         self.assertEqual(returncode, 0, output)
+
+
+class GhdlExpectedFailures(ToolScriptTest):
+    """run_ghdl_tests.run_expected_failure: the elaboration-check runs."""
+
+    def check(self, returncode: int, output: str) -> tuple[bool, str]:
+        result = subprocess.CompletedProcess(["ghdl"], returncode, stdout=output)
+        with mock.patch.object(ghdl, "run", return_value=result), contextlib.redirect_stdout(io.StringIO()):
+            return ghdl.run_expected_failure("ghdl", ghdl.ELAB_CHECK_TB, "1us", ("g_core=2",), "the message")
+
+    def test_failure_with_the_message_passes(self) -> None:
+        self.assertEqual(self.check(1, "x.vhd:1:1:(assertion failure): core: the message.\n"), (True, "failed as expected"))
+
+    def test_run_that_does_not_fail_fails(self) -> None:
+        self.assertEqual(self.check(0, "the message\n"), (False, "elaboration did not fail"))
+
+    def test_failure_without_the_message_fails(self) -> None:
+        ok, reason = self.check(1, "error: overflow in exponentiation\n")
+        self.assertFalse(ok)
+        self.assertIn("message not found", reason)
+
+    def test_test_passed_marker_fails(self) -> None:
+        self.assertEqual(self.check(1, "the message\nTEST PASSED: 1 checks OK\n"), (False, "TEST PASSED marker found"))
+
+    def test_runs_name_known_cores_and_generics(self) -> None:
+        bench = (ghdl.ROOT / "sim" / f"{ghdl.ELAB_CHECK_TB}.vhd").read_text(encoding="utf-8").lower()
+        labels = [label for label, _, _ in ghdl.ELAB_FAIL_RUNS]
+        self.assertEqual(len(labels), len(set(labels)))
+        for label, generics, expected in ghdl.ELAB_FAIL_RUNS:
+            with self.subTest(run=label):
+                self.assertTrue(expected)
+                for generic in generics:
+                    name, _, value = generic.partition("=")
+                    self.assertRegex(bench, rf"\b{name}\s*:")
+                    int(value)
 
 
 if __name__ == "__main__":

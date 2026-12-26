@@ -2,34 +2,52 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Copyright 2026 Logimentor
 -- Testbench  : tb_lm_math_fpu_rounding
--- Description: Self-checking testbench for lm_math_fpu_rounding. Four DUT
---              instances are exercised in parallel, one per rounding mode:
---                * uut_zero    (C_LM_FLOAT_TRUNC_ZERO,    truncate)
---                * uut_nearest (C_LM_FLOAT_ROUND_AWAY, round half up)
---                * uut_inf     (C_LM_FLOAT_CEIL,     toward +inf)
---                * uut_neginf  (C_LM_FLOAT_FLOOR,  toward -inf)
---              All four receive the same (sign, car, mantissa+2-guard-bit)
---              input on every cycle. For each test pattern the TB checks
---              every DUT's dout_o against the per-mode expected output
---              (hard-coded, computed by hand).
+-- Description: Self-checking testbench for lm_math_fpu_rounding. Five DUT
+--              instances run in parallel, one per rounding mode
+--              (C_LM_FLOAT_ROUND_EVEN, C_LM_FLOAT_ROUND_AWAY,
+--              C_LM_FLOAT_CEIL, C_LM_FLOAT_FLOOR, C_LM_FLOAT_TRUNC_ZERO),
+--              and all receive the same (sign, car, fraction & G & R,
+--              sticky) input on every cycle.
 --
---              Coverage:
---                * guard bits 00 / 01 / 10 / 11 with car > 0 and both
---                  signs. Negative + guard=11 (vec 10) and negative +
---                  guard=00 (vec 11) complete the (sign, guard) matrix
---                  on the normal path;
---                * vec 6 / vec 7: mantissa = all-ones with guard = 11.
---                  Rounding-up overflows the mantissa and bumps the
---                  exponent via the proc_go_out path in the DUT;
---                * car = 0 with mantissa = all-ones, guard = 11
---                  (vec 8 / vec 9), guard = 10 (vec 12 / vec 13) and
---                  guard = 01 (vec 14 / vec 15): every mode and sign
---                  that rounds up takes the largest subnormal to the
---                  smallest normal (car = 1, mantissa = 0), through
---                  the "denormal becoming normal" leg in proc_go_out;
---                * vec 16 / vec 17: car = 0, mantissa = 1, guard = 11.
---                  A subnormal that rounds up without reaching the
---                  normal range stays subnormal (car = 0).
+--              Timing: a scoreboard of depth f_lm_fpu_rounding_latency
+--              (README convention: rising edges from the edge that
+--              accepts the input to the edge that produces the result,
+--              inclusive). A stimulus driven at a falling edge is checked
+--              at the falling edge f_lm_fpu_rounding_latency cycles later,
+--              so a latency that differs from the package function fails
+--              every check.
+--
+--              Reference: f_ref, an integer model independent of the DUT.
+--              It classifies the dropped part (G, R, S) as zero, below
+--              half, a tie or above half, decides the round-up from the
+--              mode, the sign and the parity of the kept magnitude, and
+--              adds the round-up to the magnitude car & fraction as one
+--              unsigned. The IEEE encoding is monotonic, so the carry into
+--              the next binade, the subnormal-to-normal step and the step
+--              from the largest finite value to infinity need no special
+--              case. On top, hand-computed anchors at single precision
+--              check the DUT (and the reference) against fixed patterns.
+--
+--              Coverage, at any format with g_din_exp + g_din_mant > 7:
+--                * matrix: car = bias, fraction = L (0 or 1), every sign,
+--                  G, R and S: 32 inputs x 5 modes = 160 checks;
+--                * carry-out: all-ones fraction at car = 1, the bias and
+--                  2**g_din_exp - 2 (the largest finite exponent, where a
+--                  round-up gives infinity and the other modes the
+--                  largest finite value), every sign, G, R and S:
+--                  48 inputs, 240 checks;
+--                * subnormal (car = 0): all-ones fraction (a round-up
+--                  promotes it to the smallest normal), fraction 1, and
+--                  fraction 0 with only G, R or S set (CEIL / FLOOR give
+--                  the smallest subnormal), every sign, G, R and S:
+--                  48 inputs, 240 checks;
+--                * anchors (8/23 only): 6 inputs, 30 checks.
+--              At g_din_exp + g_din_mant <= 7 (the regression runs 3/2)
+--              the bench drives every input instead: every car up to
+--              2**g_din_exp - 2, every fraction, G, R, S and sign (at 3/2:
+--              448 inputs, 2240 checks).
+--              Out of contract and not tested: car_i all ones with a
+--              round-up (the rounder's input contract in its header).
 --=============================================================================
 
 library ieee;
@@ -49,432 +67,325 @@ end tb_lm_math_fpu_rounding;
 
 architecture tb of tb_lm_math_fpu_rounding is
 
-  constant C_W      : natural := g_din_exp + g_din_mant + 1;
-  constant C_LATENCY : natural := 1;  -- one registered stage from input to dout_o
+  constant C_E          : natural := g_din_exp;
+  constant C_M          : natural := g_din_mant;
+  constant C_W          : natural := 1 + C_E + C_M;
+  constant C_LATENCY    : natural := f_lm_fpu_rounding_latency;
+  constant C_BIAS       : natural := 2**(C_E - 1) - 1;
+  constant C_MAX_CAR    : natural := 2**C_E - 2;
+  constant C_EXHAUSTIVE : boolean := C_E + C_M <= 7;
+  constant C_SP         : boolean := (C_E = 8) and (C_M = 23);
+
+  constant C_N_MODES : natural := 5;
+  type t_mode_array is array (0 to C_N_MODES - 1) of integer;
+  constant C_MODES   : t_mode_array := (C_LM_FLOAT_ROUND_EVEN, C_LM_FLOAT_ROUND_AWAY,
+                                        C_LM_FLOAT_CEIL, C_LM_FLOAT_FLOOR,
+                                        C_LM_FLOAT_TRUNC_ZERO);
+  type t_name_array is array (0 to C_N_MODES - 1) of string(1 to 10);
+  constant C_NAMES   : t_name_array := ("ROUND_EVEN", "ROUND_AWAY", "CEIL      ",
+                                        "FLOOR     ", "TRUNC_ZERO");
+
+  type t_dout_array is array (0 to C_N_MODES - 1) of std_logic_vector(C_W - 1 downto 0);
+
+  --* one input of the rounder
+  type t_stim is record
+    sign : std_logic;
+    car  : unsigned(C_E - 1 downto 0);
+    frac : unsigned(C_M - 1 downto 0);
+    g    : std_logic;
+    r    : std_logic;
+    s    : std_logic;
+  end record;
+
+  --* one scoreboard entry: the input and the expected output of each DUT
+  type t_entry is record
+    valid : boolean;
+    stim  : t_stim;
+    exp   : t_dout_array;
+    tag   : natural;   -- 0: from f_ref, k > 0: anchor k
+  end record;
+  type t_queue is array (0 to C_LATENCY - 1) of t_entry;
 
   signal clk_i      : std_logic := '0';
   signal sign_i     : std_logic := '0';
-  signal car_i      : std_logic_vector(g_din_exp - 1 downto 0)        := (others => '0');
-  signal mantissa_i : std_logic_vector((2 + g_din_mant) - 1 downto 0) := (others => '0');
-
-  signal out_zero    : std_logic_vector(C_W - 1 downto 0);
-  signal out_nearest : std_logic_vector(C_W - 1 downto 0);
-  signal out_inf     : std_logic_vector(C_W - 1 downto 0);
-  signal out_neginf  : std_logic_vector(C_W - 1 downto 0);
-
-  signal s_n_errors : natural := 0;
-  signal s_n_checks : natural := 0;
+  signal car_i      : std_logic_vector(C_E - 1 downto 0)       := (others => '0');
+  signal mantissa_i : std_logic_vector((2 + C_M) - 1 downto 0) := (others => '0');
+  signal sticky_i   : std_logic := '0';
+  signal s_dout     : t_dout_array;
   signal sim_end    : boolean := false;
 
-  --* Helper: build a (1 + g_din_exp + g_din_mant)-bit float pattern
-  function f_make(sign : std_logic; car : natural; mant_int : natural)
-    return std_logic_vector is
-    variable v : std_logic_vector(C_W - 1 downto 0);
+  --* Reference: the rounded result of st under mode, from the class of the
+  --  dropped part and the parity of the kept magnitude
+  function f_ref(mode : integer; st : t_stim) return std_logic_vector is
+    variable v_mag     : unsigned(C_E + C_M - 1 downto 0);
+    variable v_inexact : boolean;  -- the dropped part is not zero
+    variable v_tie     : boolean;  -- exactly half a unit in the last place
+    variable v_above   : boolean;  -- more than half
+    variable v_odd     : boolean;  -- the kept magnitude is odd
+    variable v_up      : boolean;
   begin
-    v(C_W - 1)                      := sign;
-    v(C_W - 2 downto g_din_mant)    := std_logic_vector(to_unsigned(car, g_din_exp));
-    v(g_din_mant - 1 downto 0)      := std_logic_vector(to_unsigned(mant_int, g_din_mant));
-    return v;
-  end function;
-
-  --* Helper: build a (2 + g_din_mant)-bit mantissa with 2 guard bits.
-  --  mant_top is the upper g_din_mant bits, guard is the 2 LSBs.
-  function f_make_mant(mant_top : natural; guard : natural)
-    return std_logic_vector is
-    variable v : std_logic_vector((2 + g_din_mant) - 1 downto 0);
-  begin
-    v((2 + g_din_mant) - 1 downto 2) :=
-      std_logic_vector(to_unsigned(mant_top, g_din_mant));
-    v(1 downto 0) := std_logic_vector(to_unsigned(guard, 2));
-    return v;
-  end function;
-
-  --* Single-bit-equal compare (no tolerance: rounding outputs are
-  --  exact bit patterns). Counters are passed as variables so multiple
-  --  back-to-back calls in the same delta cycle all accumulate.
-  procedure check(dut_name : in string;
-                  vec_id   : in integer;
-                  actual   : in std_logic_vector;
-                  expected : in std_logic_vector;
-                  variable nE : inout natural;
-                  variable nC : inout natural) is
-  begin
-    if actual /= expected then
-      nE := nE + 1;
-      report "rounding(" & dut_name & ") mismatch vec "
-             & integer'image(vec_id)
-             & " actual="   & to_hstring(actual)
-             & " expected=" & to_hstring(expected)
-        severity warning;
+    v_mag     := st.car & st.frac;
+    v_inexact := st.g = '1' or st.r = '1' or st.s = '1';
+    v_tie     := st.g = '1' and st.r = '0' and st.s = '0';
+    v_above   := st.g = '1' and not v_tie;
+    v_odd     := v_mag(0) = '1';
+    if mode = C_LM_FLOAT_ROUND_EVEN then
+      v_up := v_above or (v_tie and v_odd);
+    elsif mode = C_LM_FLOAT_ROUND_AWAY then
+      v_up := v_above or v_tie;
+    elsif mode = C_LM_FLOAT_CEIL then
+      v_up := v_inexact and st.sign = '0';
+    elsif mode = C_LM_FLOAT_FLOOR then
+      v_up := v_inexact and st.sign = '1';
+    else
+      v_up := false;
     end if;
-    nC := nC + 1;
-  end procedure;
+    if v_up then
+      v_mag := v_mag + 1;
+    end if;
+    return st.sign & std_logic_vector(v_mag);
+  end function;
+
+  --* an input from its sign, biased exponent, fraction and G R S (bits 2..0)
+  function f_stim(sign : std_logic; car : natural; frac : unsigned;
+                  grs : natural) return t_stim is
+    variable v   : t_stim;
+    variable v_b : unsigned(2 downto 0);
+  begin
+    v_b    := to_unsigned(grs, 3);
+    v.sign := sign;
+    v.car  := to_unsigned(car, C_E);
+    v.frac := resize(frac, C_M);
+    v.g    := v_b(2);
+    v.r    := v_b(1);
+    v.s    := v_b(0);
+    return v;
+  end function;
+
+  function f_ones return unsigned is
+    variable v : unsigned(C_M - 1 downto 0) := (others => '1');
+  begin
+    return v;
+  end function;
+
+  function f_sign(k : natural) return std_logic is
+  begin
+    if k = 0 then
+      return '0';
+    else
+      return '1';
+    end if;
+  end function;
+
+  --* Anchors (8/23): input (sign, car, fraction, G R S) and the expected
+  --  result in the mode order of C_MODES (EVEN, AWAY, CEIL, FLOOR, TRUNC)
+  constant C_N_ANCHORS : natural := 6;
+  type t_anchor is record
+    sign : std_logic;
+    car  : natural;
+    frac : natural;
+    grs  : natural;
+    exp  : t_dout_array;
+  end record;
+  type t_anchor_array is array (1 to C_N_ANCHORS) of t_anchor;
+
+  --* a single-precision pattern (zero at other formats, where the anchors
+  --  do not run)
+  function f_x(h : std_logic_vector(31 downto 0)) return std_logic_vector is
+    variable v : std_logic_vector(C_W - 1 downto 0) := (others => '0');
+  begin
+    if C_SP then
+      v := h(C_W - 1 downto 0);
+    end if;
+    return v;
+  end function;
+
+  function f_anchors return t_anchor_array is
+    variable v : t_anchor_array;
+  begin
+    --   1.0 with a tie (G only): ties to even stays, ties away rounds up
+    v(1) := ('0', 16#7F#, 16#000000#, 4,
+             (f_x(x"3F800000"), f_x(x"3F800001"), f_x(x"3F800001"),
+              f_x(x"3F800000"), f_x(x"3F800000")));
+    --   1.0 + 1 ulp with a tie: odd, so ties to even rounds up as well
+    v(2) := ('0', 16#7F#, 16#000001#, 4,
+             (f_x(x"3F800002"), f_x(x"3F800002"), f_x(x"3F800002"),
+              f_x(x"3F800001"), f_x(x"3F800001")));
+    --   -1.0 with only the sticky bit: only FLOOR rounds the magnitude up
+    v(3) := ('1', 16#7F#, 16#000000#, 1,
+             (f_x(x"BF800000"), f_x(x"BF800000"), f_x(x"BF800000"),
+              f_x(x"BF800001"), f_x(x"BF800000")));
+    --   largest finite with a tie: odd, rounds to infinity in EVEN, AWAY
+    --   and CEIL; FLOOR and TRUNC_ZERO keep the largest finite value
+    v(4) := ('0', 16#FE#, 16#7FFFFF#, 4,
+             (f_x(x"7F800000"), f_x(x"7F800000"), f_x(x"7F800000"),
+              f_x(x"7F7FFFFF"), f_x(x"7F7FFFFF")));
+    --   -largest finite with only R: below half, only FLOOR goes to -inf
+    v(5) := ('1', 16#FE#, 16#7FFFFF#, 2,
+             (f_x(x"FF7FFFFF"), f_x(x"FF7FFFFF"), f_x(x"FF7FFFFF"),
+              f_x(x"FF800000"), f_x(x"FF7FFFFF")));
+    --   largest subnormal with a tie: promoted to the smallest normal
+    v(6) := ('0', 16#00#, 16#7FFFFF#, 4,
+             (f_x(x"00800000"), f_x(x"00800000"), f_x(x"00800000"),
+              f_x(x"007FFFFF"), f_x(x"007FFFFF")));
+    return v;
+  end function;
+
+  constant C_ANCHORS : t_anchor_array := f_anchors;
 
 begin
 
-  uut_zero : entity lm_math_float_lib.lm_math_fpu_rounding
-    generic map(
-      g_din_exp    => g_din_exp,
-      g_din_mant   => g_din_mant,
-      g_round_mode => C_LM_FLOAT_TRUNC_ZERO
-    )
-    port map(
-      clk_i      => clk_i,
-      sign_i     => sign_i,
-      car_i      => car_i,
-      mantissa_i => mantissa_i,
-      sticky_i   => '0',
-      dout_o     => out_zero
-    );
+  gen_dut : for k in 0 to C_N_MODES - 1 generate
+    uut : entity lm_math_float_lib.lm_math_fpu_rounding
+      generic map(
+        g_din_exp    => g_din_exp,
+        g_din_mant   => g_din_mant,
+        g_round_mode => C_MODES(k)
+      )
+      port map(
+        clk_i      => clk_i,
+        sign_i     => sign_i,
+        car_i      => car_i,
+        mantissa_i => mantissa_i,
+        sticky_i   => sticky_i,
+        dout_o     => s_dout(k)
+      );
+  end generate gen_dut;
 
-  uut_nearest : entity lm_math_float_lib.lm_math_fpu_rounding
-    generic map(
-      g_din_exp    => g_din_exp,
-      g_din_mant   => g_din_mant,
-      g_round_mode => C_LM_FLOAT_ROUND_AWAY
-    )
-    port map(
-      clk_i      => clk_i,
-      sign_i     => sign_i,
-      car_i      => car_i,
-      mantissa_i => mantissa_i,
-      sticky_i   => '0',
-      dout_o     => out_nearest
-    );
+  clk_i <= not clk_i after g_clk_period / 2 when not sim_end;
 
-  uut_inf : entity lm_math_float_lib.lm_math_fpu_rounding
-    generic map(
-      g_din_exp    => g_din_exp,
-      g_din_mant   => g_din_mant,
-      g_round_mode => C_LM_FLOAT_CEIL
-    )
-    port map(
-      clk_i      => clk_i,
-      sign_i     => sign_i,
-      car_i      => car_i,
-      mantissa_i => mantissa_i,
-      sticky_i   => '0',
-      dout_o     => out_inf
-    );
+  proc_stim : process
+    variable v_q     : t_queue;
+    variable v_n_err : natural := 0;
+    variable v_n_chk : natural := 0;
+    variable v_idle  : t_entry;
 
-  uut_neginf : entity lm_math_float_lib.lm_math_fpu_rounding
-    generic map(
-      g_din_exp    => g_din_exp,
-      g_din_mant   => g_din_mant,
-      g_round_mode => C_LM_FLOAT_FLOOR
-    )
-    port map(
-      clk_i      => clk_i,
-      sign_i     => sign_i,
-      car_i      => car_i,
-      mantissa_i => mantissa_i,
-      sticky_i   => '0',
-      dout_o     => out_neginf
-    );
-
-  proc_clk : process
-  begin
-    while not sim_end loop
-      clk_i <= '0';
-      wait for g_clk_period / 2;
-      clk_i <= '1';
-      wait for g_clk_period / 2;
-    end loop;
-    wait;
-  end process;
-
-  proc_drive : process
-    constant C_MANT_ALL_ONES : natural := 2**g_din_mant - 1;
-
-    procedure pulse(sign : in std_logic; car_int : in natural;
-                    mant_top : in natural; guard : in natural) is
+    --* At a falling edge: check the oldest entry, then drive st (when valid)
+    --  and push it with its expected outputs.
+    procedure step(valid : in boolean; st : in t_stim; exp : in t_dout_array;
+                   tag : in natural) is
+      variable v_old : t_entry;
     begin
-      sign_i     <= sign;
-      car_i      <= std_logic_vector(to_unsigned(car_int, g_din_exp));
-      mantissa_i <= f_make_mant(mant_top, guard);
-      wait until rising_edge(clk_i);
+      wait until falling_edge(clk_i);
+      v_old := v_q(C_LATENCY - 1);
+      if v_old.valid then
+        for k in 0 to C_N_MODES - 1 loop
+          if s_dout(k) /= v_old.exp(k) then
+            v_n_err := v_n_err + 1;
+            report "rounding(" & C_NAMES(k) & ") mismatch: sign=" & std_logic'image(v_old.stim.sign)
+                   & " car=" & to_hstring(v_old.stim.car) & " frac=" & to_hstring(v_old.stim.frac)
+                   & " G=" & std_logic'image(v_old.stim.g) & " R=" & std_logic'image(v_old.stim.r)
+                   & " S=" & std_logic'image(v_old.stim.s) & " anchor=" & integer'image(v_old.tag)
+                   & " dout=" & to_hstring(s_dout(k)) & " expected=" & to_hstring(v_old.exp(k))
+              severity warning;
+          end if;
+          v_n_chk := v_n_chk + 1;
+        end loop;
+      end if;
+      for i in C_LATENCY - 1 downto 1 loop
+        v_q(i) := v_q(i - 1);
+      end loop;
+      v_q(0).valid := valid;
+      v_q(0).stim  := st;
+      v_q(0).exp   := exp;
+      v_q(0).tag   := tag;
+      if valid then
+        sign_i     <= st.sign;
+        car_i      <= std_logic_vector(st.car);
+        mantissa_i <= std_logic_vector(st.frac) & st.g & st.r;
+        sticky_i   <= st.s;
+      end if;
     end procedure;
 
-    procedure pulse_zero is
+    --* one input with the expected outputs from f_ref
+    procedure drive_ref(st : in t_stim) is
+      variable v_exp : t_dout_array;
     begin
-      sign_i     <= '0';
-      car_i      <= (others => '0');
-      mantissa_i <= (others => '0');
-      wait until rising_edge(clk_i);
+      for k in 0 to C_N_MODES - 1 loop
+        v_exp(k) := f_ref(C_MODES(k), st);
+      end loop;
+      step(true, st, v_exp, 0);
+    end procedure;
+
+    --* every sign, G, R and S for one (car, fraction)
+    procedure drive_grs(car : in natural; frac : in unsigned) is
+    begin
+      for sg in 0 to 1 loop
+        for grs in 0 to 7 loop
+          drive_ref(f_stim(f_sign(sg), car, frac, grs));
+        end loop;
+      end loop;
     end procedure;
 
   begin
-    --   give the FSM a couple of cycles before driving real data
-    pulse_zero;
-    pulse_zero;
-
-    -- ===========================================================
-    -- vec 0: positive, mant top = 0, guard = "00"  (clean number)
-    --   All modes should output the same: 1.0 (sign=0, car=127, mant=0)
-    -- ===========================================================
-    pulse('0', 127, 0, 0);
-
-    -- vec 1: positive, mant top = 0, guard = "01"
-    --   ZERO    : truncate   -> 1.0 (mant=0)
-    --   NEAREST : guard MSB=0, truncate -> 1.0
-    --   INF     : guard>0 + sign=0 -> round up, mant=1
-    --   NEGINF  : guard>0 + sign=1? no, sign=0 -> no round, mant=0
-    pulse('0', 127, 0, 1);
-
-    -- vec 2: positive, mant top = 0, guard = "10"
-    --   ZERO    : truncate -> mant=0
-    --   NEAREST : guard MSB=1 -> round up, mant=1
-    --   INF     : guard>0+sign=0 -> mant=1
-    --   NEGINF  : no round -> mant=0
-    pulse('0', 127, 0, 2);
-
-    -- vec 3: positive, mant top = 0, guard = "11"
-    --   ZERO    : truncate -> mant=0
-    --   NEAREST : round up -> mant=1
-    --   INF     : round up -> mant=1
-    --   NEGINF  : no round -> mant=0
-    pulse('0', 127, 0, 3);
-
-    -- vec 4: NEGATIVE, mant top = 0, guard = "10"
-    --   ZERO    : -> mant=0
-    --   NEAREST : -> round up, mant=1
-    --   INF     : sign=1, no round -> mant=0
-    --   NEGINF  : sign=1, guard>0 -> round up, mant=1
-    pulse('1', 127, 0, 2);
-
-    -- vec 5: NEGATIVE, mant top = 0, guard = "01"
-    --   ZERO    : -> mant=0
-    --   NEAREST : guard MSB=0, no round -> mant=0
-    --   INF     : sign=1, no round -> mant=0
-    --   NEGINF  : sign=1, guard>0 -> round up, mant=1
-    pulse('1', 127, 0, 1);
-
-    -- vec 6: positive, mant top = all-ones, guard = "11" (overflow)
-    --   ZERO    : truncate -> mant=all_ones, car=127
-    --   NEAREST : round up -> mant=0, car=128 (proc_go_out bumps exp)
-    --   INF     : round up -> mant=0, car=128
-    --   NEGINF  : no round (sign=0) -> mant=all_ones, car=127
-    pulse('0', 127, C_MANT_ALL_ONES, 3);
-
-    -- vec 7: NEGATIVE, mant top = all-ones, guard = "11" (overflow)
-    --   ZERO    : -> mant=all_ones, car=127, sign=1
-    --   NEAREST : round up -> mant=0, car=128, sign=1
-    --   INF     : sign=1 -> no round -> all_ones,127
-    --   NEGINF  : sign=1, guard>0 -> round up -> mant=0,car=128
-    pulse('1', 127, C_MANT_ALL_ONES, 3);
-
-    -- vec 8: positive, car=0, mant top = all-ones, guard = "11"
-    --   exercises the "denormal becoming normal" branch in proc_go_out:
-    --   rounding pushes s_number across the implicit-MSB boundary while
-    --   s_car_i_d = 0. The result is the smallest normal, 2**(1 - bias):
-    --   car = 1 and an all-zero mantissa.
-    --   ZERO    : truncate -> sign=0, car=0,   mant=all_ones
-    --   NEAREST : round up -> sign=0, car=1,   mant=0
-    --   INF     : sign=0+guard>0 round up -> same as NEAREST
-    --   NEGINF  : sign=0, no round -> same as ZERO
-    pulse('0', 0, C_MANT_ALL_ONES, 3);
-
-    -- vec 9: NEGATIVE, car=0, mant top = all-ones, guard = "11"
-    --   ZERO    : sign=1, car=0,   mant=all_ones
-    --   NEAREST : sign=1, car=1,   mant=0
-    --   INF     : sign=1, no round -> same as ZERO
-    --   NEGINF  : sign=1, guard>0 round up -> same as NEAREST
-    pulse('1', 0, C_MANT_ALL_ONES, 3);
-
-    -- vec 10: NEGATIVE, mant top = 0, guard = "11" (no overflow).
-    --   Complement to vec 3 (positive, guard=11) and vec 4 (negative,
-    --   guard=10). Locks down the NEGINF round-up decision on
-    --   guard=11 specifically -- vec 4 only covers NEGINF on guard=10.
-    --   ZERO    : sign=1, car=127, mant=0
-    --   NEAREST : guard MSB=1 -> round up, mant=1
-    --   INF     : sign=1, no round -> mant=0
-    --   NEGINF  : sign=1, guard>0 -> round up, mant=1
-    pulse('1', 127, 0, 3);
-
-    -- vec 11: NEGATIVE, mant top = 0, guard = "00" (no round on any mode).
-    --   Complement to vec 0 (positive, guard=00). Verifies that the
-    --   sign='1' path produces a pure-truncate output on every mode
-    --   when there is no rounding pressure.
-    --   All modes -> sign=1, car=127, mant=0
-    pulse('1', 127, 0, 0);
-
-    -- vec 12: positive, car=0, mant top = all-ones, guard = "10".
-    --   Complement to vec 8 (same but guard=11). Verifies that the
-    --   "denormal becoming normal" branch in proc_go_out fires for
-    --   NEAREST and INF on guard=10 too, not only on guard=11.
-    --   ZERO    : truncate -> sign=0, car=0,   mant=all_ones
-    --   NEAREST : guard MSB=1 -> round up -> denormal->normal:
-    --             sign=0, car=1, mant=0
-    --   INF     : sign=0+guard>0 -> round up -> same as NEAREST
-    --   NEGINF  : sign=0, no round -> same as ZERO
-    pulse('0', 0, C_MANT_ALL_ONES, 2);
-
-    -- vec 13: NEGATIVE, car=0, mant top = all-ones, guard = "10".
-    --   Complement to vec 9 (same but guard=11). Verifies that the
-    --   NEGINF denormal->normal branch fires on guard=10 too.
-    --   ZERO    : truncate -> sign=1, car=0,   mant=all_ones
-    --   NEAREST : guard MSB=1 -> round up -> denormal->normal:
-    --             sign=1, car=1, mant=0
-    --   INF     : sign=1, no round -> same as ZERO
-    --   NEGINF  : sign=1, guard>0 -> round up -> same as NEAREST
-    pulse('1', 0, C_MANT_ALL_ONES, 2);
-
-    -- vec 14: positive, car=0, mant top = all-ones, guard = "01".
-    --   Only the directed mode toward the sign's infinity rounds up.
-    --   ZERO    : truncate -> sign=0, car=0, mant=all_ones
-    --   NEAREST : guard MSB=0, no round -> same as ZERO
-    --   INF     : sign=0+guard>0 -> round up -> sign=0, car=1, mant=0
-    --   NEGINF  : sign=0, no round -> same as ZERO
-    pulse('0', 0, C_MANT_ALL_ONES, 1);
-
-    -- vec 15: NEGATIVE, car=0, mant top = all-ones, guard = "01".
-    --   ZERO    : truncate -> sign=1, car=0, mant=all_ones
-    --   NEAREST : guard MSB=0, no round -> same as ZERO
-    --   INF     : sign=1, no round -> same as ZERO
-    --   NEGINF  : sign=1+guard>0 -> round up -> sign=1, car=1, mant=0
-    pulse('1', 0, C_MANT_ALL_ONES, 1);
-
-    -- vec 16: positive, car=0, mant top = 1, guard = "11".
-    --   A round-up that stays in the subnormal range: car stays 0.
-    --   ZERO    : truncate -> sign=0, car=0, mant=1
-    --   NEAREST : round up -> sign=0, car=0, mant=2
-    --   INF     : round up -> sign=0, car=0, mant=2
-    --   NEGINF  : sign=0, no round -> same as ZERO
-    pulse('0', 0, 1, 3);
-
-    -- vec 17: NEGATIVE, car=0, mant top = 1, guard = "11".
-    --   ZERO    : truncate -> sign=1, car=0, mant=1
-    --   NEAREST : round up -> sign=1, car=0, mant=2
-    --   INF     : sign=1, no round -> same as ZERO
-    --   NEGINF  : round up -> sign=1, car=0, mant=2
-    pulse('1', 0, 1, 3);
-
-    --   wait the pipeline latency so the LAST output is observed by the
-    --   check process before we end simulation
-    pulse_zero;
-    pulse_zero;
-    pulse_zero;
-
-    wait;
-  end process;
-
-  proc_check : process
-    type t_expected_array is array (0 to 17) of std_logic_vector(C_W - 1 downto 0);
-    constant C_MANT_AO  : natural := 2**g_din_mant - 1;        -- all-ones (23 bits)
-    --                                          sign car  mant
-    constant C_EXP_ZERO : t_expected_array := (
-      f_make('0', 127, 0),         -- vec 0
-      f_make('0', 127, 0),         -- vec 1
-      f_make('0', 127, 0),         -- vec 2
-      f_make('0', 127, 0),         -- vec 3
-      f_make('1', 127, 0),         -- vec 4 (negative)
-      f_make('1', 127, 0),         -- vec 5 (negative)
-      f_make('0', 127, C_MANT_AO), -- vec 6 (overflow, no round)
-      f_make('1', 127, C_MANT_AO), -- vec 7 (overflow, no round)
-      f_make('0',   0, C_MANT_AO), -- vec 8 (car=0, no round)
-      f_make('1',   0, C_MANT_AO), -- vec 9 (car=0, no round)
-      f_make('1', 127, 0),         -- vec 10 (NEG, guard=11, no round)
-      f_make('1', 127, 0),         -- vec 11 (NEG, guard=00, no round)
-      f_make('0',   0, C_MANT_AO), -- vec 12 (car=0, guard=10, no round)
-      f_make('1',   0, C_MANT_AO), -- vec 13 (car=0, NEG, guard=10, no round)
-      f_make('0',   0, C_MANT_AO), -- vec 14 (car=0, guard=01, no round)
-      f_make('1',   0, C_MANT_AO), -- vec 15 (car=0, NEG, guard=01, no round)
-      f_make('0',   0, 1),         -- vec 16 (car=0, mant=1, no round)
-      f_make('1',   0, 1)          -- vec 17 (car=0, NEG, mant=1, no round)
-    );
-    constant C_EXP_NEAR : t_expected_array := (
-      f_make('0', 127, 0),
-      f_make('0', 127, 0),         -- guard MSB=0, no round
-      f_make('0', 127, 1),         -- guard MSB=1, round up
-      f_make('0', 127, 1),
-      f_make('1', 127, 1),         -- sign=1, guard MSB=1, round up
-      f_make('1', 127, 0),         -- sign=1, guard MSB=0, no round
-      f_make('0', 128, 0),         -- overflow -> exp bump
-      f_make('1', 128, 0),
-      f_make('0',   1, 0),         -- vec 8: denormal->normal (car 0 -> 1)
-      f_make('1',   1, 0),         -- vec 9: denormal->normal (car 0 -> 1)
-      f_make('1', 127, 1),         -- vec 10: NEG, guard MSB=1, round up
-      f_make('1', 127, 0),         -- vec 11: NEG, guard MSB=0, no round
-      f_make('0',   1, 0),         -- vec 12: car=0, guard MSB=1, denormal->normal
-      f_make('1',   1, 0),         -- vec 13: car=0, NEG, guard MSB=1, denormal->normal
-      f_make('0',   0, C_MANT_AO), -- vec 14: car=0, guard MSB=0, no round
-      f_make('1',   0, C_MANT_AO), -- vec 15: car=0, NEG, guard MSB=0, no round
-      f_make('0',   0, 2),         -- vec 16: car=0, round up, stays subnormal
-      f_make('1',   0, 2)          -- vec 17: car=0, NEG, round up, stays subnormal
-    );
-    constant C_EXP_INF : t_expected_array := (
-      f_make('0', 127, 0),
-      f_make('0', 127, 1),         -- sign=0, guard>0 -> round up
-      f_make('0', 127, 1),
-      f_make('0', 127, 1),
-      f_make('1', 127, 0),         -- sign=1, no round
-      f_make('1', 127, 0),
-      f_make('0', 128, 0),         -- sign=0, guard>0, overflow -> bump
-      f_make('1', 127, C_MANT_AO), -- sign=1, no round (despite guard)
-      f_make('0',   1, 0),          -- vec 8: sign=0+guard>0 -> denormal->normal
-      f_make('1',   0, C_MANT_AO),  -- vec 9: sign=1, no round
-      f_make('1', 127, 0),         -- vec 10: sign=1, no round (despite guard)
-      f_make('1', 127, 0),         -- vec 11: sign=1, no round
-      f_make('0',   1, 0),         -- vec 12: sign=0+guard>0 -> denormal->normal
-      f_make('1',   0, C_MANT_AO), -- vec 13: sign=1, no round
-      f_make('0',   1, 0),         -- vec 14: sign=0+guard>0 -> denormal->normal
-      f_make('1',   0, C_MANT_AO), -- vec 15: sign=1, no round
-      f_make('0',   0, 2),         -- vec 16: sign=0+guard>0, stays subnormal
-      f_make('1',   0, 1)          -- vec 17: sign=1, no round
-    );
-    constant C_EXP_NINF : t_expected_array := (
-      f_make('0', 127, 0),
-      f_make('0', 127, 0),         -- sign=0, no round
-      f_make('0', 127, 0),
-      f_make('0', 127, 0),
-      f_make('1', 127, 1),         -- sign=1, guard>0 -> round up
-      f_make('1', 127, 1),
-      f_make('0', 127, C_MANT_AO), -- sign=0, no round
-      f_make('1', 128, 0),         -- sign=1, guard>0, overflow -> bump
-      f_make('0',   0, C_MANT_AO), -- vec 8: sign=0, no round
-      f_make('1',   1, 0),         -- vec 9: sign=1+guard>0 -> denormal->normal
-      f_make('1', 127, 1),         -- vec 10: sign=1+guard>0 -> round up
-      f_make('1', 127, 0),         -- vec 11: sign=1, guard=00, no round
-      f_make('0',   0, C_MANT_AO), -- vec 12: sign=0, no round
-      f_make('1',   1, 0),         -- vec 13: sign=1+guard>0 -> denormal->normal
-      f_make('0',   0, C_MANT_AO), -- vec 14: sign=0, no round
-      f_make('1',   1, 0),         -- vec 15: sign=1+guard>0 -> denormal->normal
-      f_make('0',   0, 1),         -- vec 16: sign=0, no round
-      f_make('1',   0, 2)          -- vec 17: sign=1+guard>0, stays subnormal
-    );
-    variable v_n_errors : natural := 0;
-    variable v_n_checks : natural := 0;
-  begin
-    --   skip the two warm-up pulse_zero cycles + C_LATENCY pipeline
-    wait until rising_edge(clk_i);  -- after first warm-up
-    wait until rising_edge(clk_i);  -- after second warm-up
-    wait until rising_edge(clk_i);  -- vec 0 input is sampled here
-    --   from now on every clock cycle's output corresponds to the
-    --   vector that was driven C_LATENCY cycles earlier
-    for k in 1 to C_LATENCY loop
-      wait until rising_edge(clk_i);
+    v_idle.valid := false;
+    v_idle.stim  := f_stim('0', 0, to_unsigned(0, C_M), 0);
+    v_idle.exp   := (others => (others => '0'));
+    v_idle.tag   := 0;
+    for i in 0 to C_LATENCY - 1 loop
+      v_q(i) := v_idle;
     end loop;
 
-    for i in 0 to 17 loop
-      wait for 1 ps;
-      check("zero",    i, out_zero,    C_EXP_ZERO(i),  v_n_errors, v_n_checks);
-      check("nearest", i, out_nearest, C_EXP_NEAR(i),  v_n_errors, v_n_checks);
-      check("inf",     i, out_inf,     C_EXP_INF(i),   v_n_errors, v_n_checks);
-      check("neginf",  i, out_neginf,  C_EXP_NINF(i),  v_n_errors, v_n_checks);
-      wait until rising_edge(clk_i);
+    --   the reference against the anchors (a reference defect would hide
+    --   behind a DUT with the same defect)
+    if C_SP then
+      for a in 1 to C_N_ANCHORS loop
+        for k in 0 to C_N_MODES - 1 loop
+          if f_ref(C_MODES(k), f_stim(C_ANCHORS(a).sign, C_ANCHORS(a).car,
+                                      to_unsigned(C_ANCHORS(a).frac, C_M),
+                                      C_ANCHORS(a).grs)) /= C_ANCHORS(a).exp(k) then
+            v_n_err := v_n_err + 1;
+            report "reference disagrees with anchor " & integer'image(a)
+                   & " in mode " & C_NAMES(k)
+              severity warning;
+          end if;
+        end loop;
+      end loop;
+    end if;
+
+    if C_EXHAUSTIVE then
+      for car in 0 to C_MAX_CAR loop
+        for f in 0 to 2**C_M - 1 loop
+          drive_grs(car, to_unsigned(f, C_M));
+        end loop;
+      end loop;
+    else
+      --   matrix: car = bias, fraction = L
+      for l in 0 to 1 loop
+        drive_grs(C_BIAS, to_unsigned(l, C_M));
+      end loop;
+      --   carry-out: all-ones fraction
+      drive_grs(1, f_ones);
+      drive_grs(C_BIAS, f_ones);
+      drive_grs(C_MAX_CAR, f_ones);
+      --   subnormal: all-ones fraction, fraction 1, fraction 0
+      drive_grs(0, f_ones);
+      drive_grs(0, to_unsigned(1, C_M));
+      drive_grs(0, to_unsigned(0, C_M));
+      --   anchors
+      if C_SP then
+        for a in 1 to C_N_ANCHORS loop
+          step(true, f_stim(C_ANCHORS(a).sign, C_ANCHORS(a).car,
+                            to_unsigned(C_ANCHORS(a).frac, C_M), C_ANCHORS(a).grs),
+               C_ANCHORS(a).exp, a);
+        end loop;
+      end if;
+    end if;
+
+    --   drain the scoreboard
+    for i in 0 to C_LATENCY - 1 loop
+      step(false, v_idle.stim, v_idle.exp, 0);
     end loop;
 
-    s_n_errors <= v_n_errors;
-    s_n_checks <= v_n_checks;
     wait for 5 * g_clk_period;
-    assert v_n_errors = 0
-      report "TEST FAILED: " & integer'image(v_n_errors) & " / "
-             & integer'image(v_n_checks) & " mismatches"
+    assert v_n_err = 0
+      report "TEST FAILED: " & integer'image(v_n_err) & " errors / "
+             & integer'image(v_n_chk) & " checks"
       severity failure;
-    report "TEST PASSED: " & integer'image(v_n_checks) & " checks OK"
+    report "TEST PASSED: " & integer'image(v_n_chk) & " checks OK"
       severity note;
     sim_end <= true;
     wait;
-  end process;
+  end process proc_stim;
 
 end tb;

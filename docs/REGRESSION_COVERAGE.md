@@ -6,17 +6,21 @@
 This matrix maps every public source module to a self-checking regression.
 The suite is intended to cover every documented module contract and edge-case
 class, not every possible input bit pattern. It has 17 testbenches, run
-as 26 simulations (`tb_lm_math_fpu_div` in five configurations,
-`tb_lm_math_fpu_to_fpu_s2l` at three formats, `tb_lm_math_fpu_div2`,
-`tb_lm_math_fpu_sqrt` and `tb_lm_math_fpu_sum` at two), with 1509 checks; `TESTPLAN.md` gives the count per testbench.
+as 28 simulations (`tb_lm_math_fpu_div` in five configurations,
+`tb_lm_math_fpu_to_fpu_s2l` and `tb_lm_math_fpu_rounding` at three formats,
+`tb_lm_math_fpu_div2`, `tb_lm_math_fpu_sqrt` and `tb_lm_math_fpu_sum` at
+two), with 5170 checks; `TESTPLAN.md` gives the count per testbench. The
+GHDL regression also runs `tb_lm_math_generic_checks`, which elaborates
+every core with valid generics and expects 22 runs with invalid generics to
+stop with the core's message.
 
 | Source module | Direct regression | Additional exercised through | Covered classes |
 |---|---|---|---|
-| `lm_math_float_pkg` | `tb_lm_math_float_pkg`, `tb_lm_math_latency` | rounding constants used by `lm_math_fpu_sum`, `lm_math_fpu_prod`, `lm_math_fpu_div`, `lm_math_fpu_div2`, `lm_math_fpu_mult_cmplx` and `lm_math_fpu_rounding`; also imported, without use, by `lm_math_fix_to_fpu`, `lm_math_fpu_to_fix` and `lm_math_fpu_to_fpu`; not imported by `lm_math_fi_mult`, `lm_math_int_div` or `lm_math_fpu_sqrt`. No core calls the latency functions. | Rounding constants, per-core latency functions checked against the measured RTL latency. |
-| `lm_math_float_internal_pkg` (internal) | `tb_lm_math_float_pkg` | `lm_math_fpu_sum`, `lm_math_fpu_prod`, `lm_math_fpu_div`, `lm_math_int_div`, `lm_math_fix_to_fpu`, `lm_math_fpu_to_fpu`; `lm_math_fpu_mult_cmplx` through `lm_math_fpu_prod` | Sizing helpers, bit helper, count helper, resize-right behavior on explicit `downto` vectors. |
+| `lm_math_float_pkg` | `tb_lm_math_float_pkg`, `tb_lm_math_latency` | rounding constants used by `lm_math_fpu_sum`, `lm_math_fpu_prod`, `lm_math_fpu_div`, `lm_math_fpu_div2`, `lm_math_fpu_mult_cmplx` and `lm_math_fpu_rounding`; also imported, without use, by `lm_math_fix_to_fpu`, `lm_math_fpu_to_fix` and `lm_math_fpu_to_fpu`; not imported by `lm_math_fi_mult`, `lm_math_int_div` or `lm_math_fpu_sqrt`. No core calls the latency functions. | The five rounding constants, rounding mode validation (`f_lm_float_valid_round_mode`, `f_lm_float_round_mode_values`), per-core latency functions checked against the measured RTL latency. |
+| `lm_math_float_internal_pkg` (internal) | `tb_lm_math_float_pkg` | `lm_math_fpu_sum`, `lm_math_fpu_prod`, `lm_math_fpu_div`, `lm_math_int_div`, `lm_math_fix_to_fpu`, `lm_math_fpu_to_fpu`; `lm_math_fpu_mult_cmplx` through `lm_math_fpu_prod` | Rounding decision `f_round_up` over every mode, sign, L, G, R and S; width limits and elaboration checks (valid generics in `tb_lm_math_float_pkg`, invalid ones in `tb_lm_math_generic_checks`); sizing helpers, bit helper, count helper, resize-right behavior on explicit `downto` vectors. |
 | `lm_math_fi_mult` | `tb_lm_math_fi_mult` | `lm_math_fpu_prod`, `lm_math_fpu_mult_cmplx` | Zero/one/max/asymmetric operands, full product, right-aligned truncation, `g_pipe_stages=0` and `g_pipe_stages=2`. |
 | `lm_math_int_div` | `tb_lm_math_int_div` | `lm_math_fpu_div` | Zero dividend, dividend less/equal/greater than divisor, non-power-of-two divisors, non-even chunking, chunk sizes 1 and 4. |
-| `lm_math_fpu_rounding` | `tb_lm_math_fpu_rounding` | sum/product/division paths | Four rounding modes, sign x guard matrix, mantissa overflow exponent bump, subnormal rounding up to the smallest normal in every mode and sign that rounds up, subnormal round-up that stays subnormal. |
+| `lm_math_fpu_rounding` | `tb_lm_math_fpu_rounding` | sum/product/division paths | Five rounding modes against an integer reference: every sign, L, G, R and `sticky_i` at the bias, carry into the next binade and from the largest finite value to infinity, subnormal rounding up to the smallest normal and staying subnormal, hand-computed anchors; every input at 3/2; also at 11/52; latency from `f_lm_fpu_rounding_latency`. |
 | `lm_math_fpu_sum` | `tb_lm_math_fpu_sum` | `lm_math_fpu_mult_cmplx` | Add/subtract, normal vectors, exact cancellation, alignment saturation, special-input error bits, denormal arithmetic, `dv_pre_o` invariant. |
 | `lm_math_fpu_prod` | `tb_lm_math_fpu_prod` | `lm_math_fpu_mult_cmplx` | Normal product, special-input error bits, FTZ products, subnormal-input normal-result rescue cases, bit-exact exponent-range boundaries (largest finite binade, overflow, FTZ boundary). |
 | `lm_math_fpu_div` | `tb_lm_math_fpu_div`, `tb_lm_math_fpu_div_rst` | none | Normal division, special-input error bits, divide-by-zero, over-range, denormal/boundary paths, quotient rounding from the subnormal range up to the smallest normal (bit-exact, also at 4/3), exact quotients that check the result exponent, a zero dividend over subnormal to largest divisors and overflow past the exponent range (bit-exact, with `error_o`), single-stage integer divider (3/2 with `g_chunk_size` 4, 8/23 with 25), valid-pipeline start-up and reset clearing, clean recovery after mid-stream reset. |

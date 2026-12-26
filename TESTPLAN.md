@@ -27,7 +27,7 @@ Each TB also has its own `run_tb_<name>.do` for focused debug.
 
 | TB | Status | Checks | DUTs | Coverage summary |
 |---|:---:|---:|:---:|---|
-| `tb_lm_math_float_pkg`      | PASS | 29 | n/a | Direct package regression: rounding constants of `lm_math_float_pkg`; sizing, bit, count and resize-right helpers of `lm_math_float_internal_pkg` on explicit `downto` vectors |
+| `tb_lm_math_float_pkg`      | PASS | 212 | n/a | Direct package regression: the five rounding constants and the rounding mode validation of `lm_math_float_pkg`; the rounding decision `f_round_up` over every mode, sign, L, G, R and S against an independent truth table; the width limits and elaboration check functions on valid generics; sizing, bit, count and resize-right helpers of `lm_math_float_internal_pkg` on explicit `downto` vectors |
 | `tb_lm_math_fi_mult`        | PASS | 14 | 2 (full + truncated) | Direct unsigned multiplier regression: zero/one/max/asymmetric operands, full product, right-aligned truncation, `g_pipe_stages=0` and `g_pipe_stages=2` |
 | `tb_lm_math_int_div`        | PASS | 18 | 2 (chunk 1 + chunk 4) | Direct integer-divider regression: zero dividend, `<`, `=`, and `>` divisor ratios under the FPU in-contract ratio range, non-power-of-two divisors, non-even chunking |
 | `tb_lm_math_fpu_sum`        | PASS | 268 | 2 (add + sub), 2 runs | Default (8/23), 184 checks: 18 normals × 4 (incl. add-side exact cancellation 1.0 + -1.0 and alignment-shift saturation 1e+30 + 1e-30), 10 special × 2 (every `error_o` bit on both signs: -inf-A on bit 2, -NaN-A on bit 0, -NaN-B on bit 1, -inf-B on bit 3 — all sign='1' — plus +inf + -inf where both inf flags fire), 7 denormal-arithmetic × 4 (incl. negative-denormal sign propagation), 8 leading-zero × 4 (cancellations to one ULP of a binade, the cancelling DUT bit-exact), 8 cancellation × 4 (exact sums of at least half the smallest normal, the cancelling DUT bit-exact), `dv_pre_o`→`dv_o` invariant. 3/7, 84 checks: special, leading-zero and cancellation vectors |
@@ -42,9 +42,13 @@ Each TB also has its own `run_tb_<name>.do` for focused debug.
 | `tb_lm_math_fpu_to_fix`     | PASS | 60 | 2 (Q3.13 signed + UQ3.13) | 14 in-range × 2 (±2 LSB, incl. ±2.0, ±3.99), 4 overflow exact match, 7 sub-LSB / denormal exact match (0.4·LSB and 0.6·LSB bracket the RTN decision), 4 overflow-path specials (+inf / -inf / +NaN / -NaN) and 1 sign-zero raw pattern (-0.0 driven as slv since VHDL `real` collapses it to +0.0) |
 | `tb_lm_math_fpu_to_fpu`     | PASS | 100 | 3 (l2s + s2l + bit-exact l2s) | 10 l2s normals + 3 boundary + 6 s2l-denormal × 2 + 3 special, 10 s2l normals + 6 s2l-denormal (single denormal → double normal, exercises gen_small_to_large's shift-and-rebias + ±0 zero-detect leg), 31 bit-exact l2s rounding cases × 2 signs (guard bit, carry into the next binade and into ±inf, subnormal results) |
 | `tb_lm_math_fpu_to_fpu_s2l` | PASS | 132 | 1 (generic-sized s2l), 3 runs | 3 runs of 44 checks: half → single (default), 4/6 → 5/20 (exponent subtraction wider than `g_dout_exp`) and 11/52 → 15/112 (`g_dout_mant` > 64). Each run: 22 bit-exact small-to-large cases × 2 signs: 4 normals, 14 subnormal cases across the leading-zero range (single bit and bit plus ones; 11 distinct inputs at half and at 4/6, 13 at 11/52, see the bench notes), signed zero, and the documented 1.x mapping of ±inf / NaN inputs to large finite values |
-| `tb_lm_math_fpu_rounding`   | PASS | 72 | 4 (one per mode) | 18 vectors × 4 modes (ZERO / NEAREST / INF / NEGINF). Full (sign × guard) matrix on the normal path, mantissa-overflow exponent bump on both signs, the largest subnormal rounding up to the smallest normal on guard=11, 10 and 01 for both signs, a subnormal round-up that stays subnormal on both signs |
+| `tb_lm_math_fpu_rounding`   | PASS | 3550 | 5 (one per mode), 3 runs | Integer reference independent of the DUT, latency from `f_lm_fpu_rounding_latency`. 8/23, 670 checks: matrix (every sign, L, G, R, S at the bias, 160), carry-out (all-ones fraction at car 1, the bias and the largest finite exponent, 240), subnormal (all-ones fraction promoting to the smallest normal, fraction 1, fraction 0 with only G, R or S, 240), 6 hand-computed anchors (30). 11/52, 640 checks: the same blocks without the anchors. 3/2, 2240 checks: every input (sign, car up to the largest finite exponent, fraction, G, R, S) |
 | `tb_lm_math_latency`        | PASS | 26 | 26 | Latency measured from the RTL: the nine cores with a latency function are checked against their `lm_math_float_pkg` functions and `lm_math_fpu_sqrt` against the README; `lm_math_fi_mult` and `lm_math_int_div` are not covered. Cases: sum ×2, prod ×4 (`g_pipe_stages` 2/3/5/8), div ×5 (incl. `g_chunk_size` 1 and > `g_data_mant`), div2, mult_cmplx ×4 (both architectures), fix_to_fpu ×2, to_fix ×3 (every branch), to_fpu ×2 (both branches), rounding, plus sqrt normal/special against the README values |
-| **Total**                   | **PASS** | **1509** (17 TBs, 26 runs) | — | — |
+| **Total**                   | **PASS** | **5170** (17 TBs, 28 runs) | — | — |
+
+The GHDL regression also runs `tb_lm_math_generic_checks` (not counted
+above): one run with valid generics and 22 runs with invalid generics that
+must stop elaboration with the core's message; see its section.
 
 ## How to read the table
 
@@ -57,7 +61,9 @@ Each TB also has its own `run_tb_<name>.do` for focused debug.
   non-default configurations (125 + 56 + 50 + 125 + 54 checks), and
   `tb_lm_math_fpu_div2`, `tb_lm_math_fpu_sqrt` and `tb_lm_math_fpu_sum`,
   which also run at one non-default format each (2 runs of 20, 2 runs of
-  44, and 184 + 84 checks). The suite is 17 testbenches and 26 runs. Each
+  44, and 184 + 84 checks), and `tb_lm_math_fpu_rounding`, which also runs
+  at 3/2 and 11/52 (670 + 2240 + 640 checks). The suite is 17 testbenches
+  and 28 runs. Each
   assertion compares one DUT output (typically `dout_o`, `error_o`, or
   `dv_o`) against a value computed in the TB.
 * **DUTs** — how many instances of the module are exercised in parallel.
@@ -76,7 +82,8 @@ Each TB also has its own `run_tb_<name>.do` for focused debug.
   rounds to nearest, so the DUT result must equal the rounded reference
   or be one ULP below it. Results one ULP **above** the reference are
   rejected as bugs.
-* **Exact** for `rounding` (4 DUTs vs. hand-computed expected), for the
+* **Exact** for `rounding` (5 DUTs vs. an integer reference and
+  hand-computed anchors), for the
   promotion, exponent and range phases of `fpu_div`, and for the overflow paths of `fpu_to_fix`
   (exact legacy clamp values).
 * **Exact** for the direct package, integer-multiplier, and integer-divider
@@ -85,10 +92,24 @@ Each TB also has its own `run_tb_<name>.do` for focused debug.
 ## Per-TB notes
 
 ### `tb_lm_math_float_pkg`
-Direct package regression. It checks 29 cases: the four rounding mode
-constants of `lm_math_float_pkg`, and the helpers of
-`lm_math_float_internal_pkg` (internal, not part of the API): `f_ceil_log2`,
-`f_div_ceil`, `f_max`, `f_all_ones`, `f_count_delta` and `f_resize_right`.
+Direct package regression, 212 checks:
+
+* the five rounding constants (`C_LM_FLOAT_ROUND_EVEN` 101,
+  `C_LM_FLOAT_CEIL` 102, `C_LM_FLOAT_TRUNC_ZERO` 103, `C_LM_FLOAT_FLOOR`
+  104, `C_LM_FLOAT_ROUND_AWAY` 108);
+* `f_lm_float_valid_round_mode`: true for the five modes, false for the
+  1.x values 1 to 4, the `lm_math_fi` values 0 and 8, and 100, 105 and
+  109; `f_lm_float_round_mode_values`: the exact text;
+* `f_round_up` of `lm_math_float_internal_pkg`, the single rounding
+  decision of the library: every mode, sign, L, G, R and S (160 checks)
+  against a truth table written from the IEEE definitions (tie, above
+  half, inexact, parity of L), not from the function;
+* the width limit constants (exponent 3 to 30, mantissa at least 2) and
+  the elaboration check functions on valid generics (an invalid value
+  stops simulation; `tb_lm_math_generic_checks` covers those);
+* the helpers of `lm_math_float_internal_pkg` (internal, not part of the
+  API): `f_ceil_log2`, `f_div_ceil`, `f_max`, `f_all_ones`,
+  `f_count_delta` and `f_resize_right`.
 
 The test uses explicit `downto` vectors because the helpers are used by RTL
 signals with descending ranges. Contract-violation assertions (empty vectors,
@@ -259,15 +280,10 @@ so a vector that fails both `dout` and `error_o` counts twice.
   single precision and are not width-generic. The boundary phase is
   verified in simulation for every `g_data_exp` from 3 to 30 (double precision
   is 11), with `g_data_mant >= 2` (sampled from 2 to 52) and the bench
-  default `g_round_mode = C_LM_ROUND_NEAREST`. At `g_data_exp = 31`
-  the design does not elaborate: `2**g_din_exp` in
-  `lm_math_fpu_rounding` overflows the VHDL integer range, as would
-  `3 * C_BIAS` in `proc_final_car_eval`. At
-  `g_data_exp = 2` the exponent field `C_BIAS - C_K_HI` is 0, so
-  vectors 9–11 get a zero operand and fail their `error_o` checks. At
-  `g_data_mant = 1` vector 5's product is exact and does not round up
-  to infinity; the DUT itself also fails a bound check in simulation.
-  Under `C_LM_ROUND_NEGINF` or `C_LM_ROUND_ZERO` vector 5 stays finite.
+  default `g_round_mode = C_LM_FLOAT_ROUND_AWAY`. These are the
+  widths the cores accept: outside them (exponent 2 or 31, mantissa 1)
+  elaboration stops with the core's width check.
+  Under `C_LM_FLOAT_FLOOR` or `C_LM_FLOAT_TRUNC_ZERO` vector 5 stays finite.
   `dout` is compared bit-exact (the ±1 ULP compare
   would accept `+inf` for the largest finite value, which is one
   bit-pattern step away) and `error_o` must be `"0000000"`.
@@ -366,8 +382,9 @@ failed 6 / 18 and 36 / 85 (1.0 / 1.0 gave `02` at 3/2 and `00400000` at
   exactly halfway between the largest subnormal and the smallest normal,
   so the rounder carries from the subnormal range into the exponent.
   `dout` is compared bit-exact against the value `g_round_mode` gives
-  (the smallest normal for NEAREST, for INF on the positive vector and
-  for NEGINF on the negative one, the largest subnormal otherwise), and
+  (the smallest normal for `ROUND_AWAY`, for `CEIL` on the positive
+  vector and for `FLOOR` on the negative one, the largest subnormal
+  otherwise), and
   `error_o` must be `"0000000"`. Operands: `3F7FFFFF / 7E800000` and
   `BF7FFFFF / 7E800000` at single precision, `37 / 68` and `B7 / 68` at
   4/3. They pin the fix for "lm_math_fpu_rounding: a subnormal that
@@ -380,11 +397,10 @@ failed 6 / 18 and 36 / 85 (1.0 / 1.0 gave `02` at 3/2 and `00400000` at
   normal / 2.0 (an exact subnormal), 1.125 / 1.5 = 0.75 and 2.25 / 0.75
   = 3.0. The last two take the integer-quotient MSB = 0 branch of
   `proc_pre_final` and need `g_data_mant >= 3`; they are skipped below
-  that. The phase runs only when `g_data_exp >= 3` and
-  `g_data_mant >= 2`, the minimum widths 2.0.0 will accept: at
-  `g_data_exp = 2`, 0.5 and 0.75 are subnormal, and at
-  `g_data_mant = 1`, 1.5 and 3.0 are not representable. Below those
-  widths it is skipped and the bench prints a note.
+  that. The phase needs `g_data_exp >= 3` and `g_data_mant >= 2`, the
+  minimum widths the cores accept: at exponent width 2, 0.5 and 0.75
+  would be subnormal, and at mantissa width 1, 1.5 and 3.0 would not be
+  representable. The bench keeps the guard and its note.
 * 14 range vectors, built from raw fields, `dout` and `error_o`
   compared bit-exact; vectors 0 to 9 give the same result in every
   rounding mode. Vectors 0 to 5 have a zero dividend and a finite nonzero divisor and
@@ -411,8 +427,8 @@ failed 6 / 18 and 36 / 85 (1.0 / 1.0 gave `02` at 3/2 and `00400000` at
   around and vectors 11 to 13 gave a flagged infinity (`7F800000` or
   `FF800000` with bit 6); vector 10 already passed. The signed zero is
   the correctly rounded result except in the mode that rounds the
-  quotient's magnitude up (`C_LM_ROUND_INF` for vectors 10 to 12,
-  `C_LM_ROUND_NEGINF` for vector 13): there it is the smallest
+  quotient's magnitude up (`C_LM_FLOAT_CEIL` for vectors 10 to 12,
+  `C_LM_FLOAT_FLOOR` for vector 13): there it is the smallest
   subnormal, the core has no sticky bit before 2.0.0 M5 and gives zero,
   and the bench skips the `dout` compare (`error_o` is still checked).
   Vector 10 needs `g_data_mant >= 3`, vectors 11 to 13 need
@@ -828,7 +844,8 @@ failure at that assignment while the other two pass, so that run is the
 one that guards the subtraction width. With only `s_shift` reverted to a
 fixed 7 bits, all three runs stop at the `s_shift` assignment.
 
-Validity range: `g_sx_din_exp >= 2`,
+Validity range: `g_sx_din_exp >= 3` (the exponent width the cores
+accept),
 `g_sx_din_exp < g_sx_dout_exp <= 30`,
 `2 <= g_sx_din_mant < g_sx_dout_mant`, and
 `g_sx_din_mant <= C_DELTA_BIAS`, where
@@ -855,38 +872,89 @@ The limits come from the following:
 * at `g_sx_dout_exp = 31` the module's `C_MAX_CAR_OUT` overflows the
   VHDL integer range.
 
-The bench passes in simulation at 4092 sampled formats inside that
-range, not at every combination: `g_sx_din_exp` from 2 to 11 with
-`g_sx_dout_exp` up to 30, `g_sx_din_mant` 2, 3, 4, 10, 23, 31, 32, 33
-and 52 with `g_sx_dout_mant` from `g_sx_din_mant + 1` up to 112, plus
-15/112 → 20/120, 20/60 → 30/100, 29/52 → 30/60 and 2/2 → 30/3.
+The bench passes in simulation on a sampled grid inside that range, not
+at every combination: `g_sx_din_exp` from 3 to 11 with `g_sx_dout_exp`
+up to 30, `g_sx_din_mant` 2, 3, 4, 10, 23, 31, 32, 33 and 52 with
+`g_sx_dout_mant` from `g_sx_din_mant + 1` up to 112, plus 15/112 →
+20/120, 20/60 → 30/100 and 29/52 → 30/60. This is the 1.x sweep of 4092
+formats without its points at input exponent width 2 (among them 2/2 →
+30/3), which the cores no longer accept.
 
 ### `tb_lm_math_fpu_rounding`
-Four DUTs in parallel, one per rounding mode (ZERO / NEAREST / INF /
-NEGINF). Same `(sign, car, mantissa+2-guard-bit)` stimulus is driven
-to all of them. 18 vectors × 4 modes:
+Five DUTs in parallel, one per rounding mode (`C_LM_FLOAT_ROUND_EVEN`,
+`C_LM_FLOAT_ROUND_AWAY`, `C_LM_FLOAT_CEIL`, `C_LM_FLOAT_FLOOR`,
+`C_LM_FLOAT_TRUNC_ZERO`), all driven with the same `(sign, car,
+fraction & G & R, sticky)` input on every cycle. Three runs: 8/23 (670
+checks), 3/2 (2240) and 11/52 (640).
 
-* guard `00` / `01` / `10` / `11` with both signs — vec 0..5 cover
-  the positive normal path, vec 10 / 11 complete the (sign, guard)
-  matrix on the negative normal path with `guard=11` and `guard=00`.
-* mantissa all-ones + round-up — vec 6 / 7 (positive and negative)
-  exercise the mantissa-overflow exponent bump (proc_go_out path).
-* `car=0` with mantissa all-ones — vec 8 / 9 (guard=11), vec
-  12 / 13 (guard=10) and vec 14 / 15 (guard=01) exercise the
-  "denormal becoming normal" leg in proc_go_out: every mode and
-  sign that rounds up gives the smallest normal (`car=1`, mantissa
-  all zeros). The guard=10 and guard=01 pairs verify that the branch
-  fires for any rounding-mode + sign combination that decides to
-  round up, not only for guard=11. These vectors pin the fix for
-  "lm_math_fpu_rounding: a subnormal that rounds up to the smallest
-  normal gets a wrong mantissa" (before it, the mantissa came out as
-  `0x400000`).
-* `car=0` with mantissa 1, guard=11 — vec 16 / 17: a round-up that
-  stays in the subnormal range keeps `car=0`.
+Timing: a scoreboard of depth `f_lm_fpu_rounding_latency`. An input
+driven at a falling edge is checked at the falling edge that many cycles
+later, so a latency that differs from the package function fails every
+check. (The 1.x bench assumed a latency of 1 while the core has 2.)
 
-Each expected output is hard-coded from manual analysis (not derived
-from the DUT), so the TB is a real independent reference, not a
-self-comparison.
+Reference: `f_ref`, an integer model written independently of the DUT
+and of `f_round_up`. It classifies the dropped part (G, R, S) as zero,
+below half, a tie or above half, decides the round-up from the mode, the
+sign and the parity of the kept magnitude, and adds it to the magnitude
+`car & fraction` as one unsigned number. The IEEE encoding is monotonic,
+so the carry into the next binade, the subnormal-to-normal step and the
+step from the largest finite value to infinity need no special case.
+
+Blocks at a format with `g_din_exp + g_din_mant > 7`:
+
+* matrix: car = bias, fraction = L (0 or 1), every sign, G, R and S:
+  32 inputs, 160 checks. It covers ties with even and odd L, S alone, and
+  every directed-mode case;
+* carry-out: all-ones fraction at car = 1, at the bias and at
+  `2**g_din_exp - 2` (the largest finite exponent: a round-up gives
+  infinity, the other modes the largest finite value), every sign, G, R
+  and S: 48 inputs, 240 checks;
+* subnormal (car = 0): all-ones fraction (a round-up promotes it to the
+  smallest normal: the case of "lm_math_fpu_rounding: a subnormal that
+  rounds up to the smallest normal gets a wrong mantissa"), fraction 1,
+  and fraction 0 with only G, R or S set (`CEIL` / `FLOOR` give the
+  smallest subnormal), every sign, G, R and S: 48 inputs, 240 checks;
+* anchors, at 8/23 only: 6 inputs with hand-computed expected patterns,
+  30 checks, which also check `f_ref`.
+
+At `g_din_exp + g_din_mant <= 7` the bench drives every input instead:
+every car up to `2**g_din_exp - 2`, every fraction, G, R, S and sign (at
+3/2: 448 inputs, 2240 checks).
+
+Not tested, because it is outside the rounder's input contract: `car_i`
+all ones with a round-up.
+
+Red on the 1.x rounder (through an adapter that maps the modes and drops
+`sticky_i`): 22 of 670 checks fail at 8/23, 84 of 2240 at 3/2, 20 of 640 at
+11/52. They are CEIL and FLOOR with only S set (the 1.x rounder has no
+sticky input) and ROUND_EVEN ties with even L (the 1.x rounder has no
+ties-to-even mode). Mutations of the 2.0.0 rounder that the bench catches
+at every run: ROUND_EVEN without L, `sticky_i` tied to `'0'`, G read from
+R, the CEIL sign swapped, ties to odd, R dropped from the directed modes,
+the carry-out branch removed, the subnormal promotion fix reverted, and a
+latency function off by one.
+
+### `tb_lm_math_generic_checks`
+Elaboration checks of the core generics, GHDL only (Questa is not
+scripted for runs that must fail). `g_core` selects the core: 0 elaborates
+all ten cores that have a floating-point format or a rounding mode
+(`lm_math_fpu_rounding`, `_sum`, `_prod`, `_div`, `_div2`, `_mult_cmplx`,
+`_sqrt`, `lm_math_fix_to_fpu`, `lm_math_fpu_to_fix`, `_to_fpu`) with valid
+generics and reports `TEST PASSED: 10 checks OK`; 1 to 10 elaborate one
+core with the format and mode given by the bench generics.
+
+`ELAB_FAIL_RUNS` in `scripts/run_ghdl_tests.py` lists 22 runs that must
+fail. Each passes only if the simulation exits non-zero, prints no
+`TEST PASSED`, and its output contains the expected part of the core's
+message:
+
+* a value that is not a rounding mode, on each of the six cores with
+  `g_round_mode`: the 1.x values 1 to 4, and 8 and 0 (`lm_math_fi`
+  values);
+* `C_LM_FLOAT_ROUND_EVEN` on the five cores that do not support it yet;
+* an exponent width of 2 or 31 and a mantissa width of 1, spread over the
+  ten cores (input and output format of `lm_math_fpu_to_fpu`). Exponent
+  width 31 stops at the width check, before `2**31` overflows.
 
 ### `tb_lm_math_fpu_div_rst`
 Start-up state and mid-stream `rst_n_i` pulse on `lm_math_fpu_div`. Four

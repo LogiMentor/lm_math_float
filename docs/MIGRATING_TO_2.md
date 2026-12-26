@@ -11,6 +11,78 @@ Every change below shows up as an analysis (compile) or elaboration
 error, never as a silent change of results, unless a section says
 otherwise.
 
+## Rounding modes
+
+The four 1.x constants are removed. Replace each with its 2.0 constant;
+the results are bit-identical:
+
+| 1.x constant (value) | 2.0 constant (value) | Mode |
+|---|---|---|
+| `C_LM_ROUND_NEAREST` (1) | `C_LM_FLOAT_ROUND_AWAY` (108) | round to nearest, ties away from zero |
+| `C_LM_ROUND_INF` (2) | `C_LM_FLOAT_CEIL` (102) | toward positive infinity |
+| `C_LM_ROUND_NEGINF` (3) | `C_LM_FLOAT_FLOOR` (104) | toward negative infinity |
+| `C_LM_ROUND_ZERO` (4) | `C_LM_FLOAT_TRUNC_ZERO` (103) | toward zero (truncate) |
+| none | `C_LM_FLOAT_ROUND_EVEN` (101) | round to nearest, ties to even (new) |
+
+`C_LM_FLOAT_ROUND_EVEN` is the IEEE 754 default and the recommended mode
+once a core supports it. In this release only `lm_math_fpu_rounding`
+does; `lm_math_fpu_sum`, `lm_math_fpu_prod`, `lm_math_fpu_div` and
+`lm_math_fpu_mult_cmplx` stop elaboration on it, and `lm_math_fpu_div2`
+checks the value but truncates.
+
+What fails, and how:
+
+- A 1.x constant name: an analysis error naming the constant.
+- A literal, including the 1.x values 1 to 4: elaboration stops
+  (`severity failure`) with a message that names the five constants, for
+  example `lm_math_fpu_sum: g_round_mode = 1 is not a rounding mode; use
+  C_LM_FLOAT_ROUND_EVEN (101), C_LM_FLOAT_ROUND_AWAY (108), ...`.
+- An omitted `g_round_mode`: it has no default on any core, so the
+  instance does not elaborate (the generic has no value). 1.x defaulted
+  to `C_LM_ROUND_NEAREST`; give `C_LM_FLOAT_ROUND_AWAY` for the same
+  results.
+
+A design that also uses the `lm_math_fi` package: in 2.0 no constant name
+is shared between the two packages. In 1.x, `C_LM_ROUND_ZERO` existed in
+both with different meanings (truncation here, round to nearest with ties
+toward zero in `lm_math_fi`), and the same integer means different modes in
+the two libraries. With `lm_math_fi` in scope, a stale 1.x name such as
+`C_LM_ROUND_ZERO` or `C_LM_ROUND_NEAREST` can resolve to the
+`lm_math_fi` constant instead of failing to analyze; every `lm_math_fi`
+value is rejected at elaboration by the float cores, so this fails loudly
+too. Use the `C_LM_FLOAT_*` names for float cores and the `lm_math_fi`
+names for `lm_math_fi` cores.
+
+Designs that pass a mode through their own generics can check it with
+`f_lm_float_valid_round_mode(mode)` and report
+`f_lm_float_round_mode_values` in their own assertion.
+
+### `lm_math_fpu_rounding`: new `sticky_i` input
+
+A design that instantiates `lm_math_fpu_rounding` directly must connect
+the new `sticky_i` input (no default): the OR of every bit dropped below
+the round bit. Tie it to `'0'` for the 1.x results. The README section
+"`lm_math_fpu_rounding` input contract" gives the full contract.
+
+### Synthesis script
+
+`scripts/run_synth_reports.py` supplies `g_round_mode=108`
+(`C_LM_FLOAT_ROUND_AWAY`) to the six cores that have it, so a default
+campaign gives the 1.x results; `--generic g_round_mode=...` overrides it
+for the selected modules. With Diamond's LSE flow the script refuses those
+cores (Synplify, the default flow, works).
+
+## Floating-point format limits
+
+Every floating-point width generic (`g_data_*`, `g_din_*`, `g_dout_*`) is
+now checked at elaboration: exponent width 3 to 30, mantissa width at
+least 2. 1.x had no such check, and formats outside these limits did not
+work: an exponent width of 31 overflowed the VHDL integer range, and
+exponent width 2 or mantissa width 1 gave wrong results or bound-check
+failures in the testbenches. Elaboration now stops with a message
+that names the core, the generic and its value. Fixed-point widths and the
+widths of `lm_math_fi_mult` and `lm_math_int_div` are not affected.
+
 ## Removed generics
 
 Delete the association from the generic map. None of these generics had
@@ -87,7 +159,7 @@ design, but golden vectors recorded with 1.x differ.
 | `lm_math_fpu_sum` | Any format: operands of opposite effective sign whose exact sum is a subnormal of at least half the smallest normal, for example `00800000 + 80400000` or `00FFFFFF + 80800001` at single precision | the leading bit dropped, up to `2^(g_data_mant - 1)` ULP too small in magnitude (`00000000`, `007FFFFC`); `error_o` all-zero | the exact subnormal (`00400000`, `007FFFFE`), in every rounding mode |
 | `lm_math_fpu_mult_cmplx` | Any format: a real or imaginary part computed by an internal sum of that kind | as `lm_math_fpu_sum` | as `lm_math_fpu_sum` |
 | `lm_math_fpu_sum` | `2**g_data_exp - 1 <= g_data_mant + 1` (for example 3/6, 3/7): some pairs with an infinite or NaN operand (`error_o` nonzero). Per mode and operation at 3/6: 4 pairs, all infinity against finite (`1BF + 3C0`). At 3/7: 520 pairs, of which 8 infinity against finite (`37D + 780`, `error_o = 8`), 4 NaN against finite (`37F + 781`, `error_o = 2`), 4 NaN against infinity (`380 + 781`, `error_o = 6`) and 504 NaN against NaN (`381 + 782`, `error_o = 3`) | a raw value (3/6: `200`; 3/7: `440`, `440`, `400`, `400` in the same order) | another raw value (3/6: `220`; 3/7: `460`, `460`, `440`, `440`); `error_o` never changes. As above, `dout` must not be used while `error_o` is nonzero |
-| `lm_math_fpu_mult_cmplx` | The same formats: an infinite or NaN operand, or an internal result that overflows (`error_o` set), for example `2FD + i301` at 3/7 with three multipliers | a raw value | another raw value; `error_o` unchanged |
+| `lm_math_fpu_mult_cmplx` | Checked at 3/7 (3/6 was not swept): an infinite or NaN operand, or an internal result that overflows (`error_o` set), for example `2FD + i301` at 3/7 with three multipliers | a raw value | another raw value; `error_o` unchanged |
 
 ## Compile order
 

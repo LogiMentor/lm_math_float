@@ -68,11 +68,12 @@
 --                  diagnostic, for small-to-large shapes outside the
 --                  range (for example 5/50 -> 7/60 or 5/1 -> 7/6).
 --              Verified in simulation on a sampled grid,
---              not on every combination: g_sx_din_exp 2 to 11 with
+--              not on every combination: g_sx_din_exp 3 to 11 with
 --              g_sx_dout_exp up to 30, g_sx_din_mant 2, 3, 4, 10, 23,
 --              31, 32, 33 and 52 with g_sx_dout_mant from
 --              g_sx_din_mant + 1 up to 112, plus 15/112 -> 20/120,
---              20/60 -> 30/100, 29/52 -> 30/60 and 2/2 -> 30/3.
+--              20/60 -> 30/100 and 29/52 -> 30/60 (exponent width 2 is
+--              below the limit the cores accept).
 --=============================================================================
 
 library ieee;

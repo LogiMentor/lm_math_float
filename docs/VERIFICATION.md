@@ -8,16 +8,21 @@ integration limits for `lm_math_float`.
 
 ## Regression Suite
 
-The repository includes 17 self-checking VHDL testbenches, run as 26
+The repository includes 17 self-checking VHDL testbenches, run as 28
 simulations (`tb_lm_math_fpu_div` runs in five configurations,
-`tb_lm_math_fpu_to_fpu_s2l` at three formats, `tb_lm_math_fpu_div2`,
-`tb_lm_math_fpu_sqrt` and `tb_lm_math_fpu_sum` at two), with 1509 documented
-checks. The testbenches are expected to print `TEST PASSED` and to stop with
+`tb_lm_math_fpu_to_fpu_s2l` and `tb_lm_math_fpu_rounding` at three formats,
+`tb_lm_math_fpu_div2`, `tb_lm_math_fpu_sqrt` and `tb_lm_math_fpu_sum` at
+two), with 5170 documented checks. The testbenches are expected to print `TEST PASSED` and to stop with
 `severity failure` on mismatches.
 
 The regression covers:
 
-- package helper functions;
+- package helper functions, the rounding constants and the rounding
+  decision;
+- the five rounding modes of `lm_math_fpu_rounding`, every input at 3/2;
+- elaboration checks (GHDL only): every core with valid generics, and 22
+  runs with an invalid rounding mode or width that must stop with the
+  core's message;
 - unsigned multiplier and integer divider helper blocks;
 - normal add, subtract, multiply, divide, square root, and conversion cases;
 - selected NaN, infinity, zero, and raw `-0.0` encodings;
@@ -135,6 +140,13 @@ Several modules rely on initialized pipeline-valid registers instead of an
 explicit reset input. This is appropriate for FPGA flows that preserve register
 initial values, but ASIC flows or flows that require reset on every register
 may need wrappers or local reset extensions.
+
+`C_LM_FLOAT_ROUND_EVEN` is supported only by `lm_math_fpu_rounding` in this
+release; `lm_math_fpu_sum`, `lm_math_fpu_prod`, `lm_math_fpu_div` and
+`lm_math_fpu_mult_cmplx` tie the rounder's `sticky_i` to `'0'`, so their
+`CEIL` and `FLOOR` ignore dropped bits below the round bit (as in 1.x), and
+`lm_math_fpu_div2` truncates whatever the mode. Floating-point formats are
+limited to exponent widths 3 to 30 and mantissa widths of at least 2.
 
 Simulator startup logs may include numeric_std metavalue warnings before valid
 pipeline data is consumed. The self-checking benches gate comparisons with the

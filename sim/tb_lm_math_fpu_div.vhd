@@ -44,11 +44,11 @@
 --                  smallest normal and an exact subnormal result.
 --                  Vectors 7 and 8 (integer quotient MSB 0) need
 --                  g_data_mant >= 3 and are skipped below that. The
---                  phase runs only when g_data_exp >= 3 and
---                  g_data_mant >= 2 (the minimum widths 2.0.0 will
---                  accept); below that it is skipped with a note: at
---                  g_data_exp = 2 0.5 and 0.75 are subnormal, and at
---                  g_data_mant = 1 -3.0 and 1.5 are not representable.
+--                  phase needs g_data_exp >= 3 and g_data_mant >= 2,
+--                  the minimum widths the cores accept (the guard and its
+--                  note stay): at exponent width 2, 0.5 and 0.75 would be
+--                  subnormal, and at mantissa width 1, -3.0 and 1.5 would
+--                  not be representable.
 --
 --                * 14 range vectors (phase R), built from raw fields:
 --                  a zero dividend over a subnormal, the smallest

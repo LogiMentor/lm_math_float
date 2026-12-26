@@ -25,6 +25,43 @@ For IEEE single-precision-like datapaths use `g_data_exp = 8` and
 `g_data_exp = 11` and `g_data_mant = 52`, subject to the resource and
 latency impact of the selected module.
 
+Every floating-point width generic (`g_data_*`, `g_din_*`, `g_dout_*`) is
+checked at elaboration: an exponent width must be 3 to 30 and a mantissa
+width at least 2. Outside these limits elaboration stops with
+`severity failure`, before any width is computed, with a message such as
+`lm_math_fpu_sum: g_data_exp = 2 is out of range; a floating-point exponent
+width must be 3 to 30.` Fixed-point widths (`g_fix_*`) and the widths of
+`lm_math_fi_mult` and `lm_math_int_div` are not bound by these limits.
+
+## Rounding Mode
+
+Every core with a `g_round_mode` generic (`lm_math_fpu_rounding`,
+`lm_math_fpu_sum`, `lm_math_fpu_prod`, `lm_math_fpu_div`, `lm_math_fpu_div2`,
+`lm_math_fpu_mult_cmplx`) needs it in the generic map: it has no default.
+Pass one of the `C_LM_FLOAT_*` constants of `lm_math_float_pkg` (see the
+README "Rounding Modes" table), never a literal. Any other value stops
+elaboration with `severity failure`:
+
+```text
+lm_math_fpu_sum: g_round_mode = 1 is not a rounding mode; use
+C_LM_FLOAT_ROUND_EVEN (101), C_LM_FLOAT_ROUND_AWAY (108), C_LM_FLOAT_CEIL
+(102), C_LM_FLOAT_FLOOR (104) or C_LM_FLOAT_TRUNC_ZERO (103) from
+lm_math_float_pkg.
+```
+
+`C_LM_FLOAT_ROUND_AWAY` gives the 1.x default results. In this release only
+`lm_math_fpu_rounding` supports `C_LM_FLOAT_ROUND_EVEN`; the other cores
+stop elaboration on it with a message that lists the four modes they
+support. `lm_math_fpu_div2` checks the value but truncates. Integrators who
+pass a mode through their own generics can check it with
+`f_lm_float_valid_round_mode` and report `f_lm_float_round_mode_values`.
+
+A design that instantiates `lm_math_fpu_rounding` directly connects the new
+`sticky_i` input: the OR of every bit dropped below the round bit, or
+`'0'` for the 1.x results. The README section "`lm_math_fpu_rounding` input
+contract" gives the encoding of infinities and of an overflow before
+rounding.
+
 ## Handshake Convention
 
 Most modules use a simple valid pipeline:
@@ -123,6 +160,10 @@ The script:
 4. Analyzes all sources as VHDL-2008 into `lm_math_float_lib` in `build/ghdl`.
 5. Analyzes, elaborates, and runs every testbench as VHDL-2008.
 6. Requires a `TEST PASSED` marker from every bench.
+7. Runs `tb_lm_math_generic_checks`: once with valid generics (every core
+   elaborates), then once per entry of `ELAB_FAIL_RUNS` with invalid
+   generics. Each of those runs passes only if the simulation fails,
+   prints no `TEST PASSED`, and its output contains the core's message.
 
 A source that is missing from the list or is not valid VHDL-93 fails the run
 (exit code 1). The VHDL-2008 regression still runs, so one run reports both
@@ -331,7 +372,22 @@ runner, with fake tools. It needs no vendor tool and no license.
 
 `--generic NAME=VALUE` overrides a generic of the synthesized top. It may be
 repeated, applies to every module selected with `--module`, and takes a VHDL
-literal. Before any tool runs, the script checks each override against the
+literal.
+
+A generic without a default needs a value for a module to elaborate as a top
+level. The script's `SYNTH_DEFAULT_GENERICS` table supplies one per module:
+`g_round_mode=108` (`C_LM_FLOAT_ROUND_AWAY`, the 1.x results, so campaigns
+stay comparable with 1.1.0) for `lm_math_fpu_rounding`, `lm_math_fpu_sum`,
+`lm_math_fpu_prod`, `lm_math_fpu_div`, `lm_math_fpu_div2` and
+`lm_math_fpu_mult_cmplx`. A core's entry changes to `C_LM_FLOAT_ROUND_EVEN`
+(101) in the release that makes the core support it. `--generic` replaces a
+table entry; because every `--generic` must exist on every selected module,
+select only those six modules to override `g_round_mode`, for example
+`--module lm_math_fpu_sum --generic g_round_mode=102`. A generic without a
+default that neither the table nor `--generic` supplies stops the run before
+any tool starts. Vivado runs `synth_design` with `-assert`, so a core's
+elaboration check (an invalid rounding mode or width) stops Vivado as it
+stops the other tools. Before any tool runs, the script checks each override against the
 entity declaration of every selected module and stops on a name that is not
 declared or a literal that does not fit the declared type:
 
@@ -348,10 +404,12 @@ Other types are rejected. `--generic` works on all four vendors:
   a Tcl list of `NAME=VALUE`; Diamond's Synplify flow passes each element to
   Synplify Pro as `set_option -hdl_param -set NAME {VALUE}`. In the tested
   Diamond 3.14 LSE flow, several integer overrides, including `10`, `23` and
-  `52`, were interpreted as strings and failed elaboration. Generic overrides
-  therefore require the Synplify flow (`LM_SYNTH_DIAMOND_SYNTH=synplify`, the
-  default): with `LM_SYNTH_DIAMOND_SYNTH=lse` the script stops before any
-  tool starts.
+  `52`, were interpreted as strings and failed elaboration. Generic values,
+  from `--generic` or from `SYNTH_DEFAULT_GENERICS`, therefore require the
+  Synplify flow (`LM_SYNTH_DIAMOND_SYNTH=synplify`, the default): with
+  `LM_SYNTH_DIAMOND_SYNTH=lse` the script stops before any tool starts when
+  a selected module is built with generics, which includes the six
+  rounding-mode cores.
 - Libero: the script writes `synplify_generics.tcl` in the module's work
   directory, one `set_option -hdl_param -set NAME {VALUE}` per override, and
   points the `SYNPLIFY_TCL_FILE` parameter of the `SYNTHESIZE` tool at it.
@@ -363,10 +421,11 @@ formats can need more I/Os than the default Diamond device has (197 on the
 `LFE5U-25F-6BG381C`; `lm_math_fpu_sum` at 11/52 needs 200): set
 `LM_SYNTH_DIAMOND_DEVICE` to a larger package, for example
 `LFE5U-85F-6BG756C`. Quote `std_logic` literals for the shell, for example
-`--generic "g_is_signed='0'"`. The summary records the overrides: a
-`Generics:` line and a `Generics` column in `synthesis_summary.md`, and a
-`generics` column (`NAME=VALUE;NAME=VALUE`, empty for the defaults) in
-`synthesis_summary.csv`. Use a separate `--output-dir` per configuration so
+`--generic "g_is_signed='0'"`. The summary records the generics: a
+`--generic:` line with the overrides, and per row the generics that row was
+built with (`--generic` and the table): a `Generics` column in
+`synthesis_summary.md` and a `generics` column (`NAME=VALUE;NAME=VALUE`,
+empty when every generic keeps its default) in `synthesis_summary.csv`. Use a separate `--output-dir` per configuration so
 results are not overwritten.
 
 ### Utilization columns
@@ -468,8 +527,10 @@ for local runs with the free Intel Questa FPGA Starter Edition.
 
 Before using a module in production logic:
 
-1. Pick the exponent and mantissa width.
+1. Pick the exponent and mantissa width (exponent 3 to 30, mantissa at
+   least 2).
 2. Confirm the module supports that shape through its generic assertions.
+   Give `g_round_mode` a `C_LM_FLOAT_*` constant on every core that has it.
 3. Budget the module latency as defined by the latency convention in the
    README "Modules" section. The cores in the README "Latency Functions"
    table have a matching `f_lm_*_latency` function in `lm_math_float_pkg`.

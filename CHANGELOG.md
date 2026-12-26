@@ -152,14 +152,20 @@ synthesized netlists unchanged. The fix under Fixed changes results.
   correct. At 4/3 this changes 264 of the 65536 operand pairs in each
   rounding mode and operation, at 3/7 72820 of 4194304.
   `lm_math_fpu_mult_cmplx` is affected through its sum instances. Where
-  `2**g_data_exp - 1 <= g_data_mant + 1` (for example 3/6, 3/7), an
-  infinity against a finite operand of opposite sign with nearly the same
-  raw fields also gets a different raw `dout`, with `error_o` unchanged:
-  at 3/7 `37D + 780` gave `440` and now gives `460` (`error_o = 8`); 4
-  pairs per mode and operation change at 3/6, 520 at 3/7. The raw outputs
-  of `lm_math_fpu_mult_cmplx` change in the same way at those formats,
-  also when an internal result overflows. `dout` is a raw
-  value whenever `error_o` is nonzero and must not be used then. The
+  `2**g_data_exp - 1 <= g_data_mant + 1` (for example 3/6, 3/7), some
+  pairs with an infinite or NaN operand (`error_o` nonzero) also get a
+  different raw `dout`; `error_o` never changes. Per mode and operation,
+  4 pairs change at 3/6, all an infinity against a finite operand
+  (`1BF + 3C0`: `200` becomes `220`, `error_o = 8`). At 3/7 520 pairs
+  change: 8 infinity against finite (`37D + 780`: `440` becomes `460`,
+  `error_o = 8`), 4 NaN against finite (`37F + 781`: `440` becomes `460`,
+  `error_o = 2`), 4 NaN against infinity (`380 + 781`: `400` becomes
+  `440`, `error_o = 6`) and 504 NaN against NaN (`381 + 782`: `400`
+  becomes `440`, `error_o = 3`). The raw outputs of
+  `lm_math_fpu_mult_cmplx` change in the same way at those formats, with
+  an infinite or NaN operand or when an internal result overflows.
+  `dout` is a raw value whenever `error_o` is nonzero and must not be
+  used then. The
   normalization shift is now registered one stage earlier, so the core
   has one shifter instead of two (at 8/23 about 16% fewer LUTs with
   Vivado and ALMs with Quartus). Latency and ports are unchanged.

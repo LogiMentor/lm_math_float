@@ -42,9 +42,9 @@ Each TB also has its own `run_tb_<name>.do` for focused debug.
 | `tb_lm_math_fpu_to_fix`     | PASS | 60 | 2 (Q3.13 signed + UQ3.13) | 14 in-range × 2 (±2 LSB, incl. ±2.0, ±3.99), 4 overflow exact match, 7 sub-LSB / denormal exact match (0.4·LSB and 0.6·LSB bracket the RTN decision), 4 overflow-path specials (+inf / -inf / +NaN / -NaN) and 1 sign-zero raw pattern (-0.0 driven as slv since VHDL `real` collapses it to +0.0) |
 | `tb_lm_math_fpu_to_fpu`     | PASS | 100 | 3 (l2s + s2l + bit-exact l2s) | 10 l2s normals + 3 boundary + 6 s2l-denormal × 2 + 3 special, 10 s2l normals + 6 s2l-denormal (single denormal → double normal, exercises gen_small_to_large's shift-and-rebias + ±0 zero-detect leg), 31 bit-exact l2s rounding cases × 2 signs (guard bit, carry into the next binade and into ±inf, subnormal results) |
 | `tb_lm_math_fpu_to_fpu_s2l` | PASS | 132 | 1 (generic-sized s2l), 3 runs | 3 runs of 44 checks: half → single (default), 4/6 → 5/20 (exponent subtraction wider than `g_dout_exp`) and 11/52 → 15/112 (`g_dout_mant` > 64). Each run: 22 bit-exact small-to-large cases × 2 signs: 4 normals, 14 subnormal cases across the leading-zero range (single bit and bit plus ones; 11 distinct inputs at half and at 4/6, 13 at 11/52, see the bench notes), signed zero, and the documented 1.x mapping of ±inf / NaN inputs to large finite values |
-| `tb_lm_math_fpu_rounding`   | PASS | 3550 | 5 (one per mode), 3 runs | Integer reference independent of the DUT, latency from `f_lm_fpu_rounding_latency`. 8/23, 670 checks: matrix (every sign, L, G, R, S at the bias, 160), carry-out (all-ones fraction at car 1, the bias and the largest finite exponent, 240), subnormal (all-ones fraction promoting to the smallest normal, fraction 1, fraction 0 with only G, R or S, 240), 6 hand-computed anchors (30). 11/52, 640 checks: the same blocks without the anchors. 3/2, 2240 checks: every input (sign, car up to the largest finite exponent, fraction, G, R, S) |
+| `tb_lm_math_fpu_rounding`   | PASS | 3580 | 5 (one per mode), 3 runs | Integer reference independent of the DUT, latency from `f_lm_fpu_rounding_latency`. 8/23, 680 checks: matrix (every sign, L, G, R, S at the bias, 160), carry-out (all-ones fraction at car 1, the bias and the largest finite exponent, 240), subnormal (all-ones fraction promoting to the smallest normal, fraction 1, fraction 0 with only G, R or S, 240), both signed infinities (10), 6 hand-computed anchors (30). 11/52, 650 checks: the same blocks without the anchors. 3/2, 2250 checks: every input of the rounder's input contract (sign, car up to the largest finite exponent, fraction, G, R, S, and the two signed infinities) |
 | `tb_lm_math_latency`        | PASS | 26 | 26 | Latency measured from the RTL: the nine cores with a latency function are checked against their `lm_math_float_pkg` functions and `lm_math_fpu_sqrt` against the README; `lm_math_fi_mult` and `lm_math_int_div` are not covered. Cases: sum ×2, prod ×4 (`g_pipe_stages` 2/3/5/8), div ×5 (incl. `g_chunk_size` 1 and > `g_data_mant`), div2, mult_cmplx ×4 (both architectures), fix_to_fpu ×2, to_fix ×3 (every branch), to_fpu ×2 (both branches), rounding, plus sqrt normal/special against the README values |
-| **Total**                   | **PASS** | **5170** (17 TBs, 28 runs) | — | — |
+| **Total**                   | **PASS** | **5200** (17 TBs, 28 runs) | — | — |
 
 The GHDL regression also runs `tb_lm_math_generic_checks` (not counted
 above): one run with valid generics and 22 runs with invalid generics that
@@ -62,7 +62,7 @@ must stop elaboration with the core's message; see its section.
   `tb_lm_math_fpu_div2`, `tb_lm_math_fpu_sqrt` and `tb_lm_math_fpu_sum`,
   which also run at one non-default format each (2 runs of 20, 2 runs of
   44, and 184 + 84 checks), and `tb_lm_math_fpu_rounding`, which also runs
-  at 3/2 and 11/52 (670 + 2240 + 640 checks). The suite is 17 testbenches
+  at 3/2 and 11/52 (680 + 2250 + 650 checks). The suite is 17 testbenches
   and 28 runs. Each
   assertion compares one DUT output (typically `dout_o`, `error_o`, or
   `dv_o`) against a value computed in the TB.
@@ -844,33 +844,34 @@ failure at that assignment while the other two pass, so that run is the
 one that guards the subtraction width. With only `s_shift` reverted to a
 fixed 7 bits, all three runs stop at the `s_shift` assignment.
 
-Validity range: `g_sx_din_exp >= 3` (the exponent width the cores
-accept),
+Validity range: `g_sx_din_exp >= 3`,
 `g_sx_din_exp < g_sx_dout_exp <= 30`,
 `2 <= g_sx_din_mant < g_sx_dout_mant`, and
 `g_sx_din_mant <= C_DELTA_BIAS`, where
-`C_DELTA_BIAS = 2**(g_sx_dout_exp - 1) - 2**(g_sx_din_exp - 1)`. For
-small-to-large shapes outside the range (for example 5/50 → 7/60 or
-5/1 → 7/6) an assert in the bench stops the run at the start of
-simulation (time 0). Two kinds of format stop differently:
+`C_DELTA_BIAS = 2**(g_sx_dout_exp - 1) - 2**(g_sx_din_exp - 1)`. The
+exponent limits 3 to 30 and the mantissa minimum 2 are the width limits
+that every core checks at elaboration. Outside the range the run stops in
+one of four ways:
 
-* at elaboration, before the assert can run: a negative `C_DELTA_BIAS`
-  (`g_sx_dout_exp < g_sx_din_exp`, for example 5/10 → 4/23, because the
-  bench constant `C_D` is a natural) and `g_sx_dout_exp = 31` (the
-  module's `C_MAX_CAR_OUT` overflows the integer range);
-* at time 0 with the module's `C_SHAPE_OK` diagnostic instead of the
-  bench's: shapes that elaborate but are not small-to-large (for example
-  5/10 → 8/10 or 5/10 → 5/23); GHDL reports that assert first.
+* at elaboration with the module's width message, when an exponent width
+  is below 3 or above 30 or a mantissa width is below 2 (for example
+  2/2 → 5/10, 5/10 → 31/23 or 5/1 → 7/6: `lm_math_fpu_to_fpu: g_din_exp =
+  2 is out of range; ...`). An exponent width of 31 stops at this check,
+  before the module's `C_MAX_CAR_OUT` could overflow the integer range;
+* at elaboration with a bound-check failure in the bench, when
+  `C_DELTA_BIAS` would be negative (`g_sx_dout_exp < g_sx_din_exp`, for
+  example 5/10 → 4/23, because the bench constant `C_D` is a natural);
+* at time 0 with the module's `C_SHAPE_OK` diagnostic, for shapes that
+  elaborate but are not small-to-large (for example 5/10 → 8/10 or
+  5/10 → 5/23); GHDL reports that assert before the bench's own;
+* at time 0 with the bench's diagnostic, for small-to-large shapes that
+  pass the width limits but not the last condition (for example
+  5/50 → 7/60).
 
-The limits come from the following:
-
-* at `g_sx_din_mant = 1` the leading-zero cases cannot be built;
-* the last condition keeps every subnormal input inside the normal
-  output range, away from the known limit tracked as
-  "lm_math_fpu_to_fpu: small-to-large wraps the exponent when a
-  subnormal input needs a subnormal output";
-* at `g_sx_dout_exp = 31` the module's `C_MAX_CAR_OUT` overflows the
-  VHDL integer range.
+The last condition keeps every subnormal input inside the normal output
+range, away from the known limit tracked as "lm_math_fpu_to_fpu:
+small-to-large wraps the exponent when a subnormal input needs a
+subnormal output".
 
 The bench passes in simulation on a sampled grid inside that range, not
 at every combination: `g_sx_din_exp` from 3 to 11 with `g_sx_dout_exp`
@@ -884,8 +885,8 @@ formats without its points at input exponent width 2 (among them 2/2 →
 Five DUTs in parallel, one per rounding mode (`C_LM_FLOAT_ROUND_EVEN`,
 `C_LM_FLOAT_ROUND_AWAY`, `C_LM_FLOAT_CEIL`, `C_LM_FLOAT_FLOOR`,
 `C_LM_FLOAT_TRUNC_ZERO`), all driven with the same `(sign, car,
-fraction & G & R, sticky)` input on every cycle. Three runs: 8/23 (670
-checks), 3/2 (2240) and 11/52 (640).
+fraction & G & R, sticky)` input on every cycle. Three runs: 8/23 (680
+checks), 3/2 (2250) and 11/52 (650).
 
 Timing: a scoreboard of depth `f_lm_fpu_rounding_latency`. An input
 driven at a falling edge is checked at the falling edge that many cycles
@@ -914,18 +915,23 @@ Blocks at a format with `g_din_exp + g_din_mant > 7`:
   rounds up to the smallest normal gets a wrong mantissa"), fraction 1,
   and fraction 0 with only G, R or S set (`CEIL` / `FLOOR` give the
   smallest subnormal), every sign, G, R and S: 48 inputs, 240 checks;
+* infinity: `car_i` all ones, zero fraction, G = R = S = `'0'`, both
+  signs (it rounds to itself in every mode): 2 inputs, 10 checks;
 * anchors, at 8/23 only: 6 inputs with hand-computed expected patterns,
   30 checks, which also check `f_ref`.
 
-At `g_din_exp + g_din_mant <= 7` the bench drives every input instead:
-every car up to `2**g_din_exp - 2`, every fraction, G, R, S and sign (at
-3/2: 448 inputs, 2240 checks).
+At `g_din_exp + g_din_mant <= 7` the bench drives every input of the
+rounder's input contract instead: every car up to `2**g_din_exp - 2`,
+every fraction, G, R, S and sign, and the two signed infinities (at 3/2:
+450 inputs, 2250 checks).
 
-Not tested, because it is outside the rounder's input contract: `car_i`
-all ones with a round-up.
+Not tested, because it is outside the rounder's input contract: every
+other input with `car_i` all ones, that is a NaN encoding (nonzero
+fraction) or an infinity with G, R or S set (a round-up from there is
+undefined).
 
 Red on the 1.x rounder (through an adapter that maps the modes and drops
-`sticky_i`): 22 of 670 checks fail at 8/23, 84 of 2240 at 3/2, 20 of 640 at
+`sticky_i`): 22 of 680 checks fail at 8/23, 84 of 2250 at 3/2, 20 of 650 at
 11/52. They are CEIL and FLOOR with only S set (the 1.x rounder has no
 sticky input) and ROUND_EVEN ties with even L (the 1.x rounder has no
 ties-to-even mode). Mutations of the 2.0.0 rounder that the bench catches

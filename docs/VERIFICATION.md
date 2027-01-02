@@ -12,14 +12,15 @@ The repository includes 17 self-checking VHDL testbenches, run as 28
 simulations (`tb_lm_math_fpu_div` runs in five configurations,
 `tb_lm_math_fpu_to_fpu_s2l` and `tb_lm_math_fpu_rounding` at three formats,
 `tb_lm_math_fpu_div2`, `tb_lm_math_fpu_sqrt` and `tb_lm_math_fpu_sum` at
-two), with 5170 documented checks. The testbenches are expected to print `TEST PASSED` and to stop with
+two), with 5200 documented checks. The testbenches are expected to print `TEST PASSED` and to stop with
 `severity failure` on mismatches.
 
 The regression covers:
 
 - package helper functions, the rounding constants and the rounding
   decision;
-- the five rounding modes of `lm_math_fpu_rounding`, every input at 3/2;
+- the five rounding modes of `lm_math_fpu_rounding`, every input of its
+  input contract at 3/2 (both signed infinities included);
 - elaboration checks (GHDL only): every core with valid generics, and 22
   runs with an invalid rounding mode or width that must stop with the
   core's message;

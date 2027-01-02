@@ -70,12 +70,13 @@ changes a 1.x design needs.
   `f_lm_fpu_rounding_latency` (the 1.x bench assumed 1, the core has 2),
   an integer reference independent of the DUT, every sign, L, G, R and S,
   carry-out and subnormal blocks, hand-computed anchors; it also runs at
-  3/2 (every input) and 11/52. `tb_lm_math_float_pkg` checks the
+  3/2 (every input of the rounder's input contract, including both signed
+  infinities) and 11/52. `tb_lm_math_float_pkg` checks the
   constants, the validation functions and the rounding decision. The GHDL
   regression runs the new `tb_lm_math_generic_checks`: every core with valid
   generics, and 22 runs with invalid generics that must stop with the
   core's message. The suite is now 17 testbenches, run as 28 simulations,
-  with 5170 checks.
+  with 5200 checks.
 - **Breaking.** `f_ceil_log2`, `f_div_ceil`, `f_max`, `f_all_ones`,
   `f_count_delta` and `f_resize_right` move from `lm_math_float_pkg` to the
   new `lm_math_float_internal_pkg`, which is not part of the API and is

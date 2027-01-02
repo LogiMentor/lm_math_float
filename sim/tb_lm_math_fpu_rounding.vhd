@@ -41,13 +41,19 @@
 --                  fraction 0 with only G, R or S set (CEIL / FLOOR give
 --                  the smallest subnormal), every sign, G, R and S:
 --                  48 inputs, 240 checks;
+--                * infinity: car all ones, zero fraction, G = R = S = 0,
+--                  both signs (rounds to itself in every mode): 2 inputs,
+--                  10 checks;
 --                * anchors (8/23 only): 6 inputs, 30 checks.
 --              At g_din_exp + g_din_mant <= 7 (the regression runs 3/2)
---              the bench drives every input instead: every car up to
---              2**g_din_exp - 2, every fraction, G, R, S and sign (at 3/2:
---              448 inputs, 2240 checks).
---              Out of contract and not tested: car_i all ones with a
---              round-up (the rounder's input contract in its header).
+--              the bench drives every input of the rounder's input
+--              contract instead: every car up to 2**g_din_exp - 2, every
+--              fraction, G, R, S and sign, and the two signed infinities
+--              (at 3/2: 450 inputs, 2250 checks).
+--              Out of contract and not tested (the rounder's input
+--              contract in its header): any other input with car all
+--              ones, that is a NaN encoding (nonzero fraction) or an
+--              infinity with G, R or S set.
 --=============================================================================
 
 library ieee;
@@ -73,6 +79,8 @@ architecture tb of tb_lm_math_fpu_rounding is
   constant C_LATENCY    : natural := f_lm_fpu_rounding_latency;
   constant C_BIAS       : natural := 2**(C_E - 1) - 1;
   constant C_MAX_CAR    : natural := 2**C_E - 2;
+  constant C_INF_CAR    : natural := 2**C_E - 1;  -- infinity (in contract
+                                                  -- with G = R = S = 0)
   constant C_EXHAUSTIVE : boolean := C_E + C_M <= 7;
   constant C_SP         : boolean := (C_E = 8) and (C_M = 23);
 
@@ -342,6 +350,11 @@ begin
         end loop;
       end loop;
     end if;
+
+    --   infinity: both signs, zero fraction, G = R = S = 0
+    for sg in 0 to 1 loop
+      drive_ref(f_stim(f_sign(sg), C_INF_CAR, to_unsigned(0, C_M), 0));
+    end loop;
 
     if C_EXHAUSTIVE then
       for car in 0 to C_MAX_CAR loop

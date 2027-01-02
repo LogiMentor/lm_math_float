@@ -136,6 +136,7 @@
 -- Date  Version  Author      Description
 -- 2026  1.0.0    Logimentor  Initial public release.
 -- 2026  1.1.0    Logimentor  Rounding, shift width and signal fixes.
+-- 2026  2.0.0    Logimentor  Width limits checked at elaboration.
 --=============================================================================
 
 library ieee;
@@ -167,6 +168,14 @@ entity lm_math_fpu_to_fpu is
 end lm_math_fpu_to_fpu;
 
 architecture a_rtl of lm_math_fpu_to_fpu is
+
+  --  elaboration checks of the generics, first so that they come before
+  --  any expression a bad value would break
+  constant C_GENERICS_OK : boolean :=
+    f_check_float_format("lm_math_fpu_to_fpu", "g_din_exp", g_din_exp,
+                         "g_din_mant", g_din_mant)
+    and f_check_float_format("lm_math_fpu_to_fpu", "g_dout_exp", g_dout_exp,
+                             "g_dout_mant", g_dout_mant);
 
   -- supported configurations: both input fields strictly grow, or both
   -- strictly shrink. In the large-to-small direction the mantissa must

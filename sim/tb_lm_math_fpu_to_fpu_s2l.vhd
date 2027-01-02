@@ -45,34 +45,40 @@
 --              subtraction runs wider than the output field; and
 --              11/52 -> 15/112, with g_dout_mant > 64.
 --
---              Validity range: g_sx_din_exp >= 2, g_sx_din_exp <
+--              Validity range: g_sx_din_exp >= 3, g_sx_din_exp <
 --              g_sx_dout_exp <= 30, 2 <= g_sx_din_mant <
 --              g_sx_dout_mant, and g_sx_din_mant <= C_DELTA_BIAS. The
---              last condition keeps every subnormal input inside the
---              normal output range, away from the known limit tracked as
+--              exponent limits 3 to 30 and the mantissa minimum 2 are the
+--              width limits every core checks at elaboration. The last
+--              condition keeps every subnormal input inside the normal
+--              output range, away from the known limit tracked as
 --              "lm_math_fpu_to_fpu: small-to-large wraps the exponent
 --              when a subnormal input needs a subnormal output".
---              Outside the range the run stops in one of three ways:
---                * at elaboration, when C_DELTA_BIAS would be negative
+--              Outside the range the run stops in one of four ways:
+--                * at elaboration with the module's width message, when
+--                  an exponent width is below 3 or above 30 or a
+--                  mantissa width is below 2 (for example 2/2 -> 5/10,
+--                  5/10 -> 31/23 or 5/1 -> 7/6: "lm_math_fpu_to_fpu:
+--                  g_din_exp = 2 is out of range; ...");
+--                * at elaboration with a bound-check failure in the
+--                  bench, when C_DELTA_BIAS would be negative
 --                  (g_sx_dout_exp < g_sx_din_exp, for example 5/10 ->
---                  4/23: the bench constant C_D is a natural), or when
---                  g_sx_dout_exp = 31 (the module's constant
---                  C_MAX_CAR_OUT = 2**g_dout_exp - 2 overflows the
---                  integer range);
+--                  4/23: the bench constant C_D is a natural);
 --                * at the start of simulation (time 0) with the module's
 --                  C_SHAPE_OK diagnostic, for shapes that elaborate but
 --                  are not small-to-large (for example 5/10 -> 8/10 or
 --                  5/10 -> 5/23); GHDL reports that assert before the
 --                  bench's own;
 --                * at the start of simulation (time 0) with the bench's
---                  diagnostic, for small-to-large shapes outside the
---                  range (for example 5/50 -> 7/60 or 5/1 -> 7/6).
+--                  diagnostic, for small-to-large shapes that pass the
+--                  width limits but not the last condition (for example
+--                  5/50 -> 7/60).
 --              Verified in simulation on a sampled grid,
---              not on every combination: g_sx_din_exp 2 to 11 with
+--              not on every combination: g_sx_din_exp 3 to 11 with
 --              g_sx_dout_exp up to 30, g_sx_din_mant 2, 3, 4, 10, 23,
 --              31, 32, 33 and 52 with g_sx_dout_mant from
 --              g_sx_din_mant + 1 up to 112, plus 15/112 -> 20/120,
---              20/60 -> 30/100, 29/52 -> 30/60 and 2/2 -> 30/3.
+--              20/60 -> 30/100 and 29/52 -> 30/60.
 --=============================================================================
 
 library ieee;
@@ -269,8 +275,10 @@ architecture tb of tb_lm_math_fpu_to_fpu_s2l is
 begin
 
   -- validity range (see the header). This assert stops the run at the
-  -- start of simulation (time 0).
-  assert C_EI >= 2 and C_EI < C_EO and C_EO <= 30
+  -- start of simulation (time 0); formats outside the width limits (exponent
+  -- 3 to 30, mantissa at least 2) stop earlier, at elaboration, with the
+  -- module's width message.
+  assert C_EI >= 3 and C_EI < C_EO and C_EO <= 30
          and C_MI >= 2 and C_MI < C_MO
          and C_MI <= 2**(C_EO - 1) - 2**(C_EI - 1)
     report "tb_lm_math_fpu_to_fpu_s2l: g_sx_* generics outside the "

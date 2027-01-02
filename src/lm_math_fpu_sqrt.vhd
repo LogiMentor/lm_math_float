@@ -45,11 +45,15 @@
 -- Date  Version  Author      Description
 -- 2026  1.0.0    Logimentor  Initial public release.
 -- 2026  1.1.0    Logimentor  Latency documentation in the header.
+-- 2026  2.0.0    Logimentor  Width limits checked at elaboration.
 --=============================================================================
 
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
+
+library lm_math_float_lib;
+use lm_math_float_lib.lm_math_float_internal_pkg.all;
 
 entity lm_math_fpu_sqrt is
   generic(
@@ -70,6 +74,12 @@ entity lm_math_fpu_sqrt is
 end lm_math_fpu_sqrt;
 
 architecture a_rtl of lm_math_fpu_sqrt is
+
+  --  elaboration checks of the generics, first so that they come before
+  --  any expression a bad value would break
+  constant C_GENERICS_OK : boolean :=
+    f_check_float_format("lm_math_fpu_sqrt", "g_data_exp", g_data_exp,
+                         "g_data_mant", g_data_mant);
 
   constant C_BIAS : natural := 2**(g_data_exp - 1) - 1;
   --* number of significand bits (mantissa + implicit 1)

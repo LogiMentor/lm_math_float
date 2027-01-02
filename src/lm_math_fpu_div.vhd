@@ -76,6 +76,10 @@
 --                            wrap-around; a zero dividend gives a signed
 --                            zero. Leading-zero count wide enough for
 --                            g_data_mant > 2**g_data_exp.
+-- 2026  2.0.0    Logimentor  C_LM_FLOAT_* rounding modes, no default
+--                            for g_round_mode, ROUND_EVEN rejected until
+--                            the core computes the sticky bit; width
+--                            limits checked at elaboration.
 --=============================================================================
 
 library ieee;
@@ -94,8 +98,8 @@ entity lm_math_fpu_div is
     g_data_mant  : natural := 23;
     --* how many compare-subtract steps per cycle in the integer divider
     g_chunk_size : natural := 4;
-    --* rounding mode
-    g_round_mode : integer := C_LM_ROUND_NEAREST
+    --* rounding mode, one of the C_LM_FLOAT_* constants (no default)
+    g_round_mode : integer
   );
   port(
     clk_i      : in  std_logic;
@@ -110,6 +114,13 @@ entity lm_math_fpu_div is
 end lm_math_fpu_div;
 
 architecture a_rtl of lm_math_fpu_div is
+
+  --  elaboration checks of the generics, first so that they come before
+  --  any expression a bad value would break
+  constant C_GENERICS_OK : boolean :=
+    f_check_float_format("lm_math_fpu_div", "g_data_exp", g_data_exp,
+                         "g_data_mant", g_data_mant)
+    and f_check_round_mode("lm_math_fpu_div", g_round_mode, false);
 
   constant C_BIAS           : natural := 2**(g_data_exp - 1) - 1;
   constant C_MAX_CAR        : integer := 2**g_data_exp - 2;
@@ -413,6 +424,7 @@ begin
       clk_i      => clk_i,
       sign_i     => s_sign(C_INTDIV_LATENCY + 4),
       mantissa_i => s_mant,
+      sticky_i   => '0',
       car_i      => std_logic_vector(s_car),
       dout_o     => quotient_o
     );

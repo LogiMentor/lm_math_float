@@ -57,6 +57,10 @@
 --                            shift equals the larger exponent; the
 --                            normalization shift is registered one
 --                            stage earlier (one shifter).
+-- 2026  2.0.0    Logimentor  C_LM_FLOAT_* rounding modes, no default
+--                            for g_round_mode, ROUND_EVEN rejected until
+--                            the core computes the sticky bit; width
+--                            limits checked at elaboration.
 --=============================================================================
 
 library ieee;
@@ -73,8 +77,8 @@ entity lm_math_fpu_sum is
     g_data_exp   : natural := 8;
     --* mantissa width
     g_data_mant  : natural := 23;
-    --* output rounding mode
-    g_round_mode : integer := C_LM_ROUND_NEAREST;
+    --* output rounding mode, one of the C_LM_FLOAT_* constants (no default)
+    g_round_mode : integer;
     --* operation: 1 = SUM, 0 = SUBTRACTION
     g_operation  : natural := 1
   );
@@ -92,6 +96,13 @@ entity lm_math_fpu_sum is
 end lm_math_fpu_sum;
 
 architecture a_rtl of lm_math_fpu_sum is
+
+  --  elaboration checks of the generics, first so that they come before
+  --  any expression a bad value would break
+  constant C_GENERICS_OK : boolean :=
+    f_check_float_format("lm_math_fpu_sum", "g_data_exp", g_data_exp,
+                         "g_data_mant", g_data_mant)
+    and f_check_round_mode("lm_math_fpu_sum", g_round_mode, false);
 
   constant C_CAR     : natural := g_data_exp;
   constant C_MANT    : natural := g_data_mant;
@@ -492,6 +503,7 @@ begin
       clk_i      => clk_i,
       sign_i     => s_sign_d,
       mantissa_i => std_logic_vector(s_mantissa),
+      sticky_i   => '0',
       car_i      => std_logic_vector(s_car),
       dout_o     => dout_o
     );

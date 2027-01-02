@@ -26,6 +26,57 @@ changes a 1.x design needs.
 
 ### Changed
 
+- **Breaking.** Rounding modes: the 1.x constants `C_LM_ROUND_NEAREST`,
+  `C_LM_ROUND_INF`, `C_LM_ROUND_NEGINF` and `C_LM_ROUND_ZERO` are removed.
+  `lm_math_float_pkg` defines `C_LM_FLOAT_ROUND_EVEN` (101, new),
+  `C_LM_FLOAT_ROUND_AWAY` (108), `C_LM_FLOAT_CEIL` (102),
+  `C_LM_FLOAT_FLOOR` (104) and `C_LM_FLOAT_TRUNC_ZERO` (103); the last four
+  give the results of the 1.x modes in the same order (the README and
+  `docs/MIGRATING_TO_2.md` map the names). No 2.0 name is shared with
+  `lm_math_fi`.
+- **Breaking.** `g_round_mode` has no default on any core (`lm_math_fpu_rounding`,
+  `_sum`, `_prod`, `_div`, `_div2`, `_mult_cmplx`; 1.x defaulted to
+  `C_LM_ROUND_NEAREST`). Any value other than the five constants, including
+  the 1.x values 1 to 4, stops elaboration with `severity failure` and a
+  message that names them. `lm_math_fpu_sum`, `_prod`, `_div` and
+  `_mult_cmplx` also stop on `C_LM_FLOAT_ROUND_EVEN` until they compute the
+  sticky bit; `lm_math_fpu_div2` checks the value and still truncates.
+- **Breaking.** `lm_math_fpu_rounding`: new `sticky_i` input (no default),
+  the OR of the dropped bits below the round bit; tie it to `'0'` for the
+  1.x results. Five modes, the decision taken by one function shared by
+  the library. Latency unchanged (2). Its ports are final for 2.x; the
+  README documents its input contract, including how a producer encodes an
+  overflow before rounding. `lm_math_fpu_sum`, `_prod` and `_div` tie
+  `sticky_i` to `'0'`, so their results in the four 1.x modes are
+  bit-identical to 1.x: Vivado and Quartus netlists of the rounder, sum,
+  prod and div in each of the four modes, and of div2 and mult_cmplx in
+  `ROUND_AWAY`, are identical up to net and instance names, and the
+  rounder, sum, prod, div and div2 give the same outputs in simulation
+  (every input at 4/3, and at 3/2 for the rounder; random vectors at single
+  precision). `CEIL` and `FLOOR` still ignore dropped bits below the round
+  bit there.
+- **Breaking.** Every floating-point width generic (`g_data_*`,
+  `g_din_*`, `g_dout_*`) is checked at elaboration: exponent width 3 to 30,
+  mantissa width at least 2, else `severity failure` with the core, the
+  generic and its value. Fixed-point widths and `lm_math_fi_mult` /
+  `lm_math_int_div` are not bound.
+- `scripts/run_synth_reports.py`: generics without a default get a value
+  from `SYNTH_DEFAULT_GENERICS` (`g_round_mode=108`, `C_LM_FLOAT_ROUND_AWAY`,
+  on the six round-mode cores), which `--generic` overrides; a generic that
+  gets no value stops the run before any tool starts; the summaries list
+  the generics per row; Diamond's LSE flow refuses those cores; Vivado runs
+  `synth_design -assert`, so the cores' elaboration checks stop it.
+- `tb_lm_math_fpu_rounding` is rewritten: five DUTs, latency from
+  `f_lm_fpu_rounding_latency` (the 1.x bench assumed 1, the core has 2),
+  an integer reference independent of the DUT, every sign, L, G, R and S,
+  carry-out and subnormal blocks, hand-computed anchors; it also runs at
+  3/2 (every input of the rounder's input contract, including both signed
+  infinities) and 11/52. `tb_lm_math_float_pkg` checks the
+  constants, the validation functions and the rounding decision. The GHDL
+  regression runs the new `tb_lm_math_generic_checks`: every core with valid
+  generics, and 22 runs with invalid generics that must stop with the
+  core's message. The suite is now 17 testbenches, run as 28 simulations,
+  with 5200 checks.
 - **Breaking.** `f_ceil_log2`, `f_div_ceil`, `f_max`, `f_all_ones`,
   `f_count_delta` and `f_resize_right` move from `lm_math_float_pkg` to the
   new `lm_math_float_internal_pkg`, which is not part of the API and is
@@ -37,14 +88,18 @@ changes a 1.x design needs.
 - The regression runs `tb_lm_math_fpu_div2` at double precision and
   `tb_lm_math_fpu_sqrt` at single precision as well as at their defaults.
   After the M1 cleanup of the "2.0.0 plan" the suite was 17 testbenches,
-  run as 21 simulations, with 998 checks (for the current totals see
-  Fixed).
+  run as 21 simulations, with 998 checks (for the current totals see the
+  rounding entries under Changed).
 
-The M1 cleanup (Removed and Changed above) leaves results, latencies and
-synthesized netlists unchanged. The fix under Fixed changes results.
+The M1 cleanup (the M1 entries under Removed and Changed) leaves results,
+latencies and synthesized netlists unchanged, and so do the rounding-mode
+changes for the four 1.x modes. The fixes under Fixed change results.
 
 ### Added
 
+- `lm_math_float_pkg`: `f_lm_float_valid_round_mode` and
+  `f_lm_float_round_mode_values`, to check a rounding mode and name the
+  valid ones.
 - `docs/MIGRATING_TO_2.md`: migration guide from 1.x to 2.0.
 - `scripts/run_synth_reports.py`: `--generic` works on Diamond (Synplify
   flow, through the `HDL_PARAM` implementation option) and Libero (through a
@@ -162,8 +217,9 @@ synthesized netlists unchanged. The fix under Fixed changes results.
   `error_o = 2`), 4 NaN against infinity (`380 + 781`: `400` becomes
   `440`, `error_o = 6`) and 504 NaN against NaN (`381 + 782`: `400`
   becomes `440`, `error_o = 3`). The raw outputs of
-  `lm_math_fpu_mult_cmplx` change in the same way at those formats, with
-  an infinite or NaN operand or when an internal result overflows.
+  `lm_math_fpu_mult_cmplx` change in the same way at 3/7 (3/6 was not
+  checked), with an infinite or NaN operand or when an internal result
+  overflows.
   `dout` is a raw value whenever `error_o` is nonzero and must not be
   used then. The
   normalization shift is now registered one stage earlier, so the core
@@ -171,8 +227,9 @@ synthesized netlists unchanged. The fix under Fixed changes results.
   Vivado and ALMs with Quartus). Latency and ports are unchanged.
   Resolves "lm_math_fpu_sum: a sum that cancels
   into the subnormal range is up to 4 ULP off (00800000 + 80400000 gives
-  0)". `tb_lm_math_fpu_sum` has a new cancellation phase; the suite is now
-  17 testbenches, run as 26 simulations, with 1509 checks.
+  0)". `tb_lm_math_fpu_sum` has a new cancellation phase; after this fix
+  the suite was 17 testbenches, run as 26 simulations, with 1509 checks
+  (for the current totals see the rounding entries under Changed).
 
 ## [1.1.0] - 2026-12-19
 

@@ -44,11 +44,11 @@
 --                  smallest normal and an exact subnormal result.
 --                  Vectors 7 and 8 (integer quotient MSB 0) need
 --                  g_data_mant >= 3 and are skipped below that. The
---                  phase runs only when g_data_exp >= 3 and
---                  g_data_mant >= 2 (the minimum widths 2.0.0 will
---                  accept); below that it is skipped with a note: at
---                  g_data_exp = 2 0.5 and 0.75 are subnormal, and at
---                  g_data_mant = 1 -3.0 and 1.5 are not representable.
+--                  phase needs g_data_exp >= 3 and g_data_mant >= 2,
+--                  the minimum widths the cores accept (the guard and its
+--                  note stay): at exponent width 2, 0.5 and 0.75 would be
+--                  subnormal, and at mantissa width 1, -3.0 and 1.5 would
+--                  not be representable.
 --
 --                * 14 range vectors (phase R), built from raw fields:
 --                  a zero dividend over a subnormal, the smallest
@@ -67,8 +67,8 @@
 --                  every rounding mode. For vectors 10 to 13 the
 --                  signed zero is the correctly rounded result except
 --                  in the mode that rounds the quotient's magnitude
---                  up (C_LM_ROUND_INF for vectors 10 to 12,
---                  C_LM_ROUND_NEGINF for vector 13), where it is the
+--                  up (C_LM_FLOAT_CEIL for vectors 10 to 12,
+--                  C_LM_FLOAT_FLOOR for vector 13), where it is the
 --                  smallest subnormal; the core has no sticky bit
 --                  before 2.0.0 M5 and gives zero, so the dout
 --                  compare is skipped in that mode. Vector 10 needs
@@ -129,7 +129,7 @@ entity tb_lm_math_fpu_div is
     g_data_exp   : natural := 8;
     g_data_mant  : natural := 23;
     g_chunk_size : natural := 4;
-    g_round_mode : integer := C_LM_ROUND_NEAREST
+    g_round_mode : integer := C_LM_FLOAT_ROUND_AWAY
   );
 end tb_lm_math_fpu_div;
 
@@ -327,11 +327,11 @@ architecture tb of tb_lm_math_fpu_div is
     variable v_up : boolean;
     variable v    : std_logic_vector(C_W - 1 downto 0);
   begin
-    if g_round_mode = C_LM_ROUND_NEAREST then
+    if g_round_mode = C_LM_FLOAT_ROUND_AWAY then
       v_up := true;
-    elsif g_round_mode = C_LM_ROUND_INF then
+    elsif g_round_mode = C_LM_FLOAT_CEIL then
       v_up := sign = '0';
-    elsif g_round_mode = C_LM_ROUND_NEGINF then
+    elsif g_round_mode = C_LM_FLOAT_FLOOR then
       v_up := sign = '1';
     else
       v_up := false;
@@ -442,9 +442,9 @@ architecture tb of tb_lm_math_fpu_div is
   function f_rng_rounds_up(i : natural) return boolean is
   begin
     if i >= 10 and i <= 12 then
-      return g_round_mode = C_LM_ROUND_INF;
+      return g_round_mode = C_LM_FLOAT_CEIL;
     elsif i = 13 then
-      return g_round_mode = C_LM_ROUND_NEGINF;
+      return g_round_mode = C_LM_FLOAT_FLOOR;
     end if;
     return false;
   end function;

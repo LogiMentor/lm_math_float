@@ -120,8 +120,9 @@ begin
   gen_sum : for i in 0 to 1 generate
     inst_dut : entity lm_math_float_lib.lm_math_fpu_sum
       generic map(
-        g_data_exp  => C_SUM_EXP(i),
-        g_data_mant => C_SUM_MANT(i)
+        g_data_exp   => C_SUM_EXP(i),
+        g_data_mant  => C_SUM_MANT(i),
+        g_round_mode => C_LM_FLOAT_ROUND_AWAY
       )
       port map(
         clk_i    => clk_i,
@@ -140,6 +141,7 @@ begin
       generic map(
         g_data_exp    => 8,
         g_data_mant   => 23,
+        g_round_mode  => C_LM_FLOAT_ROUND_AWAY,
         g_pipe_stages => C_PROD_PIPE(i)
       )
       port map(
@@ -158,7 +160,8 @@ begin
       generic map(
         g_data_exp   => C_DIV_EXP(i),
         g_data_mant  => C_DIV_MANT(i),
-        g_chunk_size => C_DIV_CHUNK(i)
+        g_chunk_size => C_DIV_CHUNK(i),
+        g_round_mode => C_LM_FLOAT_ROUND_AWAY
       )
       port map(
         clk_i      => clk_i,
@@ -174,8 +177,9 @@ begin
 
   inst_div2 : entity lm_math_float_lib.lm_math_fpu_div2
     generic map(
-      g_data_exp  => 8,
-      g_data_mant => 23
+      g_data_exp   => 8,
+      g_data_mant  => 23,
+      g_round_mode => C_LM_FLOAT_ROUND_AWAY
     )
     port map(
       clk_i      => clk_i,
@@ -190,6 +194,7 @@ begin
       generic map(
         g_data_exp     => 8,
         g_data_mant    => 23,
+        g_round_mode   => C_LM_FLOAT_ROUND_AWAY,
         g_architecture => C_CMPLX_ARCH(i),
         g_pipe_stages  => C_CMPLX_PIPE(i)
       )
@@ -358,13 +363,14 @@ begin
     generic map(
       g_din_exp    => 8,
       g_din_mant   => 23,
-      g_round_mode => C_LM_ROUND_NEAREST
+      g_round_mode => C_LM_FLOAT_ROUND_AWAY
     )
     port map(
       clk_i      => clk_i,
       sign_i     => rnd_sign_i,
       car_i      => rnd_car_i,
       mantissa_i => rnd_mant_i,
+      sticky_i   => '0',
       dout_o     => rnd_dout_o
     );
 

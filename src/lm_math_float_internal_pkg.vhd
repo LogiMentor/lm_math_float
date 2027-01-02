@@ -11,6 +11,10 @@
 --                 * f_ceil_log2 / f_div_ceil / f_max  (sizing helpers)
 --                 * f_all_ones                        (bit-pattern helper)
 --                 * f_count_delta, f_resize_right     (count / shift helpers)
+--                 * rounding mode values, f_round_up and the mode
+--                   validation (the single rounding rule of the library)
+--                 * the elaboration checks of the core generics
+--                   (floating-point width limits, rounding mode)
 --
 --               INTERNAL: this package is not part of the library API.
 --               Its contents may change in any release without notice.
@@ -29,7 +33,8 @@
 -- Revision History:
 -- Date  Version  Author      Description
 -- 2026  2.0.0    Logimentor  Core-internal helpers moved out of
---                            lm_math_float_pkg.
+--                            lm_math_float_pkg. Rounding mode values,
+--                            rounding rule and generic checks.
 --=============================================================================
 
 library ieee;
@@ -71,6 +76,75 @@ package lm_math_float_internal_pkg is
   --* Like numeric_std.resize, but the zero padding is applied on the right
   --  instead of on the left: "001101" -> "0011010000" (ten bits)
   function f_resize_right(vector_in : unsigned; length_out : natural) return unsigned;
+
+  -----------------------------------------------------------------------------
+  -- Rounding modes
+  --   The values of the public C_LM_FLOAT_* constants of lm_math_float_pkg,
+  --   which are declared from these. The values are the lm_math_fi values
+  --   of the same modes plus 100, so that a 1.x literal (1 to 4) or an
+  --   lm_math_fi constant passed to a float core fails validation.
+  -----------------------------------------------------------------------------
+  --* round to nearest, ties to even
+  constant C_ROUND_EVEN_VALUE       : integer := 101;
+  --* round toward +infinity
+  constant C_ROUND_CEIL_VALUE       : integer := 102;
+  --* round toward zero (truncation)
+  constant C_ROUND_TRUNC_ZERO_VALUE : integer := 103;
+  --* round toward -infinity
+  constant C_ROUND_FLOOR_VALUE      : integer := 104;
+  --* round to nearest, ties away from zero
+  constant C_ROUND_AWAY_VALUE       : integer := 108;
+
+  --* True for the five rounding mode values above
+  function f_valid_round_mode(mode_i : integer) return boolean;
+
+  --* The five rounding mode constants with their values, for messages
+  function f_round_mode_values return string;
+
+  --* The rounding rule of the library: '1' when the magnitude is rounded up
+  --  by one unit in the last kept place. sign_i: sign of the result;
+  --  lsb_i: least significant kept bit (L); guard_i: first dropped bit (G);
+  --  round_i: second dropped bit (R); sticky_i: OR of every dropped bit
+  --  below R (S). mode_i must be valid (f_valid_round_mode); an invalid
+  --  value returns '0'.
+  --    C_ROUND_EVEN_VALUE       : G and (R or S or L)
+  --    C_ROUND_AWAY_VALUE       : G
+  --    C_ROUND_CEIL_VALUE       : (G or R or S) and not sign
+  --    C_ROUND_FLOOR_VALUE      : (G or R or S) and sign
+  --    C_ROUND_TRUNC_ZERO_VALUE : never
+  function f_round_up(mode_i   : integer;
+                      sign_i   : std_logic;
+                      lsb_i    : std_logic;
+                      guard_i  : std_logic;
+                      round_i  : std_logic;
+                      sticky_i : std_logic) return std_logic;
+
+  -----------------------------------------------------------------------------
+  -- Elaboration checks of the core generics
+  --   Each function asserts with severity failure when the check fails and
+  --   returns true otherwise. A core calls them in the first constant of
+  --   its architecture, so the message comes before any expression that
+  --   the bad value would break (2**31 overflows an integer).
+  -----------------------------------------------------------------------------
+  --* Floating-point width limits: exponent 3 to 30, mantissa at least 2
+  constant C_FLOAT_EXP_MIN  : natural := 3;
+  constant C_FLOAT_EXP_MAX  : natural := 30;
+  constant C_FLOAT_MANT_MIN : natural := 2;
+
+  --* Checks one floating-point format of a core: exp_name / mant_name are
+  --  the generic names for the message, exp_i / mant_i their values
+  function f_check_float_format(core_i    : string;
+                                exp_name  : string;
+                                exp_i     : integer;
+                                mant_name : string;
+                                mant_i    : integer) return boolean;
+
+  --* Checks g_round_mode of a core against the five modes. With
+  --  even_ok_i = false the core does not support C_LM_FLOAT_ROUND_EVEN yet
+  --  (it does not compute the sticky bit) and rejects it as well.
+  function f_check_round_mode(core_i    : string;
+                              mode_i    : integer;
+                              even_ok_i : boolean) return boolean;
 
 end package lm_math_float_internal_pkg;
 
@@ -200,6 +274,88 @@ package body lm_math_float_internal_pkg is
         vector_in(vector_in'left downto vector_in'left - v_vector_out'left);
     end if;
     return v_vector_out;
+  end function;
+
+  -----------------------------------------------------------------------------
+  -- Rounding modes
+  -----------------------------------------------------------------------------
+  function f_valid_round_mode(mode_i : integer) return boolean is
+  begin
+    return mode_i = C_ROUND_EVEN_VALUE or mode_i = C_ROUND_AWAY_VALUE
+        or mode_i = C_ROUND_CEIL_VALUE or mode_i = C_ROUND_FLOOR_VALUE
+        or mode_i = C_ROUND_TRUNC_ZERO_VALUE;
+  end function;
+
+  function f_round_mode_values return string is
+  begin
+    return "C_LM_FLOAT_ROUND_EVEN (" & integer'image(C_ROUND_EVEN_VALUE)
+         & "), C_LM_FLOAT_ROUND_AWAY (" & integer'image(C_ROUND_AWAY_VALUE)
+         & "), C_LM_FLOAT_CEIL (" & integer'image(C_ROUND_CEIL_VALUE)
+         & "), C_LM_FLOAT_FLOOR (" & integer'image(C_ROUND_FLOOR_VALUE)
+         & ") or C_LM_FLOAT_TRUNC_ZERO (" & integer'image(C_ROUND_TRUNC_ZERO_VALUE)
+         & ")";
+  end function;
+
+  function f_round_up(mode_i   : integer;
+                      sign_i   : std_logic;
+                      lsb_i    : std_logic;
+                      guard_i  : std_logic;
+                      round_i  : std_logic;
+                      sticky_i : std_logic) return std_logic is
+  begin
+    if mode_i = C_ROUND_EVEN_VALUE then
+      return guard_i and (round_i or sticky_i or lsb_i);
+    elsif mode_i = C_ROUND_AWAY_VALUE then
+      return guard_i;
+    elsif mode_i = C_ROUND_CEIL_VALUE then
+      return (guard_i or round_i or sticky_i) and not sign_i;
+    elsif mode_i = C_ROUND_FLOOR_VALUE then
+      return (guard_i or round_i or sticky_i) and sign_i;
+    else
+      --   C_ROUND_TRUNC_ZERO_VALUE (and any invalid value, which the
+      --   core's elaboration check rejects)
+      return '0';
+    end if;
+  end function;
+
+  -----------------------------------------------------------------------------
+  -- Elaboration checks of the core generics
+  -----------------------------------------------------------------------------
+  function f_check_float_format(core_i    : string;
+                                exp_name  : string;
+                                exp_i     : integer;
+                                mant_name : string;
+                                mant_i    : integer) return boolean is
+  begin
+    assert exp_i >= C_FLOAT_EXP_MIN and exp_i <= C_FLOAT_EXP_MAX
+      report core_i & ": " & exp_name & " = " & integer'image(exp_i)
+             & " is out of range; a floating-point exponent width must be "
+             & integer'image(C_FLOAT_EXP_MIN) & " to "
+             & integer'image(C_FLOAT_EXP_MAX) & "."
+      severity failure;
+    assert mant_i >= C_FLOAT_MANT_MIN
+      report core_i & ": " & mant_name & " = " & integer'image(mant_i)
+             & " is out of range; a floating-point mantissa width must be at least "
+             & integer'image(C_FLOAT_MANT_MIN) & "."
+      severity failure;
+    return true;
+  end function;
+
+  function f_check_round_mode(core_i    : string;
+                              mode_i    : integer;
+                              even_ok_i : boolean) return boolean is
+  begin
+    assert f_valid_round_mode(mode_i)
+      report core_i & ": g_round_mode = " & integer'image(mode_i)
+             & " is not a rounding mode; use " & f_round_mode_values
+             & " from lm_math_float_pkg."
+      severity failure;
+    assert even_ok_i or mode_i /= C_ROUND_EVEN_VALUE
+      report core_i & ": C_LM_FLOAT_ROUND_EVEN is not supported by this core yet;"
+             & " use C_LM_FLOAT_ROUND_AWAY, C_LM_FLOAT_CEIL, C_LM_FLOAT_FLOOR"
+             & " or C_LM_FLOAT_TRUNC_ZERO."
+      severity failure;
+    return true;
   end function;
 
 end package body lm_math_float_internal_pkg;

@@ -135,7 +135,8 @@ begin
   uut : entity lm_math_float_lib.lm_math_fpu_div2
     generic map(
       g_data_exp   => g_data_exp,
-      g_data_mant  => g_data_mant
+      g_data_mant  => g_data_mant,
+      g_round_mode => C_LM_FLOAT_ROUND_AWAY
     )
     port map(
       clk_i      => clk_i,

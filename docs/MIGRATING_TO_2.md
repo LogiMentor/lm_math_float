@@ -27,8 +27,12 @@ the results are bit-identical:
 `C_LM_FLOAT_ROUND_EVEN` is the IEEE 754 default and the recommended mode
 once a core supports it. In this release only `lm_math_fpu_rounding`
 does; `lm_math_fpu_sum`, `lm_math_fpu_prod`, `lm_math_fpu_div` and
-`lm_math_fpu_mult_cmplx` stop elaboration on it, and `lm_math_fpu_div2`
-checks the value but truncates.
+`lm_math_fpu_mult_cmplx` stop elaboration on it. `lm_math_fpu_div2`
+accepts `C_LM_FLOAT_ROUND_AWAY`, `C_LM_FLOAT_CEIL`, `C_LM_FLOAT_FLOOR`
+and `C_LM_FLOAT_TRUNC_ZERO` but truncates in every mode, as in 1.x, and
+stops elaboration on `C_LM_FLOAT_ROUND_EVEN` until it rounds (milestone M6
+of the issue "2.0.0 plan"): no core accepts a mode before it implements
+it.
 
 What fails, and how:
 
@@ -41,6 +45,13 @@ What fails, and how:
   instance does not elaborate (the generic has no value). 1.x defaulted
   to `C_LM_ROUND_NEAREST`; give `C_LM_FLOAT_ROUND_AWAY` for the same
   results.
+
+Vivado evaluates VHDL assertions only when synthesis runs with `-assert`
+(`synth_design -assert`, or `STEPS.SYNTH_DESIGN.ARGS.ASSERT` on a
+project's synthesis run). Without it, a literal such as a 1.x value
+synthesizes without any message and the core truncates. Enable `-assert`
+in your Vivado projects before migrating; `scripts/run_synth_reports.py`
+already passes it.
 
 A design that also uses the `lm_math_fi` package: in 2.0 no constant name
 is shared between the two packages. In 1.x, `C_LM_ROUND_ZERO` existed in

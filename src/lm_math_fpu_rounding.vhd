@@ -25,7 +25,9 @@
 --     the OR of every dropped bit below R (tie it to '0' for the 1.x
 --     results). car_i is at most 2**g_din_exp - 2: an infinity comes with
 --     car_i all ones, a zero fraction and G = R = S = '0', which rounds
---     to itself; car_i all ones with a round-up is out of contract. A
+--     to itself; any other input with car_i all ones (a NaN encoding,
+--     or an infinity with G, R or S set) is out of contract and its
+--     output is not specified. A
 --     round-up out of the largest finite value gives infinity in every
 --     mode that rounds the magnitude up. A producer that overflows before
 --     rounding and must give the largest finite value in the modes that

@@ -14,6 +14,13 @@
 --               exactly; the rounder, if needed, can be appended
 --               externally).
 --
+--   Rounding mode:
+--     g_round_mode (no default) accepts C_LM_FLOAT_ROUND_AWAY,
+--     C_LM_FLOAT_CEIL, C_LM_FLOAT_FLOOR and C_LM_FLOAT_TRUNC_ZERO;
+--     the core truncates regardless of the mode. C_LM_FLOAT_ROUND_EVEN
+--     stops elaboration until the core rounds (milestone M6 of the
+--     2.0.0 plan): no core accepts a mode before it implements it.
+--
 --   Subnormal handling:
 --     Normal input (car > 1): exponent decremented, mantissa
 --       unchanged.
@@ -61,8 +68,10 @@
 -- 2026  1.0.0    Logimentor  Initial public release.
 -- 2026  1.1.0    Logimentor  Latency documentation in the header.
 -- 2026  2.0.0    Logimentor  C_LM_FLOAT_* rounding modes, no default
---                            for g_round_mode, ROUND_EVEN rejected until
---                            the core computes the sticky bit; width
+--                            for g_round_mode; ROUND_AWAY, CEIL, FLOOR
+--                            and TRUNC_ZERO accepted (the core still
+--                            truncates in every mode), ROUND_EVEN
+--                            rejected until the core rounds; width
 --                            limits checked at elaboration.
 --=============================================================================
 
@@ -80,8 +89,10 @@ entity lm_math_fpu_div2 is
     g_data_exp   : natural := 8;
     --* mantissa width of input
     g_data_mant  : natural := 23;
-    --* rounding mode, one of the C_LM_FLOAT_* constants (no default);
-    --  validated but not used yet: the current implementation truncates
+    --* rounding mode (no default): C_LM_FLOAT_ROUND_AWAY, C_LM_FLOAT_CEIL,
+    --  C_LM_FLOAT_FLOOR or C_LM_FLOAT_TRUNC_ZERO. The core truncates in
+    --  every mode; C_LM_FLOAT_ROUND_EVEN stops elaboration until the core
+    --  rounds (milestone M6 of the 2.0.0 plan)
     g_round_mode : integer
   );
   port(

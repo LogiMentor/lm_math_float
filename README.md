@@ -156,11 +156,13 @@ Support per core in this release:
 |---|---|
 | `lm_math_fpu_rounding` | all five |
 | `lm_math_fpu_sum`, `lm_math_fpu_prod`, `lm_math_fpu_div`, `lm_math_fpu_mult_cmplx` | `ROUND_AWAY`, `CEIL`, `FLOOR`, `TRUNC_ZERO`; `ROUND_EVEN` stops elaboration until the core computes the sticky bit |
-| `lm_math_fpu_div2` | the value is checked like above, but the core truncates |
+| `lm_math_fpu_div2` | accepts `ROUND_AWAY`, `CEIL`, `FLOOR` and `TRUNC_ZERO` but truncates in every mode; `ROUND_EVEN` stops elaboration until the core rounds (milestone M6 of the issue "2.0.0 plan") |
 
 Known limit: `lm_math_fpu_sum`, `lm_math_fpu_prod`, `lm_math_fpu_div` and
 `lm_math_fpu_mult_cmplx` tie the rounder's `sticky_i` to `'0'`, so `CEIL`
 and `FLOOR` ignore dropped bits below the round bit, as in 1.x.
+`lm_math_fpu_div2` ignores `g_round_mode` and truncates, as in 1.x; no
+core accepts `ROUND_EVEN` before it implements it.
 
 ### `lm_math_fpu_rounding` input contract
 
@@ -169,7 +171,9 @@ and `FLOOR` ignore dropped bits below the round bit, as in 1.x.
 `sticky_i` is the OR of every dropped bit below R. Tie `sticky_i` to `'0'`
 for the 1.x results. `car_i` is at most `2**g_din_exp - 2`. An infinity
 comes with `car_i` all ones, a zero fraction and G = R = `sticky_i` = `'0'`,
-and rounds to itself; `car_i` all ones with a round-up is out of contract. A
+and rounds to itself; any other input with `car_i` all ones (a NaN
+encoding, or an infinity with G, R or `sticky_i` set) is out of contract
+and its output is not specified. A
 producer that overflows before rounding feeds `car_i = 2**g_din_exp - 2`,
 an all-ones fraction and G = R = `sticky_i` = `'1'`: the result is
 infinity exactly in the modes that round the magnitude up, the largest
@@ -185,6 +189,18 @@ least 2, or elaboration stops with `severity failure` and a message that
 names the core, the generic and its value. Fixed-point widths (`g_fix_*`)
 and the widths of `lm_math_fi_mult` and `lm_math_int_div` are not bound by
 these limits.
+
+> [!WARNING]
+> **Vivado ignores VHDL assertions unless synthesis runs with `-assert`.**
+> The width checks above and the rounding-mode check are assertions, so in
+> your own Vivado project an invalid width or `g_round_mode` synthesizes
+> without any message (an invalid mode, such as a 1.x literal, then
+> truncates) unless you enable it: `synth_design -assert` in a
+> non-project Tcl flow, or in project mode the synthesis option `-assert`
+> (Tcl: `set_property STEPS.SYNTH_DESIGN.ARGS.ASSERT true [get_runs synth_1]`).
+> With it, Vivado stops with `[Synth 8-63] RTL assertion` and the core's
+> message. The library's `scripts/run_synth_reports.py` already passes
+> `-assert`.
 
 ## Quick Start
 
@@ -288,7 +304,7 @@ repository root or under source/script/documentation directories.
 The suite contains 17 self-checking testbenches, run as 28 simulations
 (`tb_lm_math_fpu_div` runs in five configurations, `tb_lm_math_fpu_to_fpu_s2l`
 and `tb_lm_math_fpu_rounding` at three formats, `tb_lm_math_fpu_div2`,
-`tb_lm_math_fpu_sqrt` and `tb_lm_math_fpu_sum` at two), with 5170 documented
+`tb_lm_math_fpu_sqrt` and `tb_lm_math_fpu_sum` at two), with 5200 documented
 checks. The GHDL regression also elaborates every core with valid generics
 and expects 22 runs with invalid generics (a 1.x rounding value,
 `C_LM_FLOAT_ROUND_EVEN` on a core that does not support it yet, exponent

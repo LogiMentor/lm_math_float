@@ -33,6 +33,17 @@ width at least 2. Outside these limits elaboration stops with
 width must be 3 to 30.` Fixed-point widths (`g_fix_*`) and the widths of
 `lm_math_fi_mult` and `lm_math_int_div` are not bound by these limits.
 
+> [!WARNING]
+> **Vivado ignores VHDL assertions unless synthesis runs with `-assert`.**
+> These width checks and the rounding-mode check below are assertions. In
+> your own Vivado project, enable `-assert`: `synth_design -assert` in a
+> non-project Tcl flow, or in project mode the synthesis option `-assert`
+> (Tcl: `set_property STEPS.SYNTH_DESIGN.ARGS.ASSERT true [get_runs synth_1]`).
+> Without it, an invalid width or `g_round_mode` synthesizes without any
+> message (an invalid mode, such as a 1.x literal, then truncates); with it, Vivado stops with `[Synth 8-63] RTL assertion` and the
+> core's message. `scripts/run_synth_reports.py` already passes `-assert`
+> (see "Local FPGA Synthesis Reports").
+
 ## Rounding Mode
 
 Every core with a `g_round_mode` generic (`lm_math_fpu_rounding`,
@@ -52,7 +63,11 @@ lm_math_float_pkg.
 `C_LM_FLOAT_ROUND_AWAY` gives the 1.x default results. In this release only
 `lm_math_fpu_rounding` supports `C_LM_FLOAT_ROUND_EVEN`; the other cores
 stop elaboration on it with a message that lists the four modes they
-support. `lm_math_fpu_div2` checks the value but truncates. Integrators who
+support. `lm_math_fpu_div2` accepts `C_LM_FLOAT_ROUND_AWAY`,
+`C_LM_FLOAT_CEIL`, `C_LM_FLOAT_FLOOR` and `C_LM_FLOAT_TRUNC_ZERO` but
+truncates in every mode, as in 1.x; it rejects `C_LM_FLOAT_ROUND_EVEN`
+until it rounds (milestone M6 of the issue "2.0.0 plan"), because no core
+accepts a mode before it implements it. Integrators who
 pass a mode through their own generics can check it with
 `f_lm_float_valid_round_mode` and report `f_lm_float_round_mode_values`.
 
@@ -387,7 +402,8 @@ select only those six modules to override `g_round_mode`, for example
 default that neither the table nor `--generic` supplies stops the run before
 any tool starts. Vivado runs `synth_design` with `-assert`, so a core's
 elaboration check (an invalid rounding mode or width) stops Vivado as it
-stops the other tools. Before any tool runs, the script checks each override against the
+stops the other tools; without `-assert` Vivado skips VHDL assertions (see
+the warning under "Floating-Point Format"). Before any tool runs, the script checks each override against the
 entity declaration of every selected module and stops on a name that is not
 declared or a literal that does not fit the declared type:
 
@@ -531,6 +547,9 @@ Before using a module in production logic:
    least 2).
 2. Confirm the module supports that shape through its generic assertions.
    Give `g_round_mode` a `C_LM_FLOAT_*` constant on every core that has it.
+   In Vivado, synthesize with `-assert` (`synth_design -assert`, or
+   `STEPS.SYNTH_DESIGN.ARGS.ASSERT` on the synthesis run); otherwise Vivado
+   skips these assertions.
 3. Budget the module latency as defined by the latency convention in the
    README "Modules" section. The cores in the README "Latency Functions"
    table have a matching `f_lm_*_latency` function in `lm_math_float_pkg`.
